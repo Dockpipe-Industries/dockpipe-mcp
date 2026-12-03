@@ -21,9 +21,9 @@ separate qualification requirements.
 The cross-repository acceptance entrypoint is
 `workflows/acceptance/config.yml`. Set `DOCKPIPE_MCP_CONTRACT_DIR` to
 the pinned DockPipe wire fixture directory and `DOCKPIPE_MCP_RUNTIME_BIN`
-and `DOCKPIPE_MCP_HOST_BIN` to the matching absolute executables. The
-contract source is pinned to DockPipe
-`f1e4b06297371576e989036fa0887335e8c0e4c5` by the fixture content checksums.
+and `DOCKPIPE_MCP_HOST_BIN` to the matching absolute executables. The contract
+comes from the runtime revision in `tooling/native-source.lock`, and the workflow
+verifies the fixture checksums.
 The workflow starts separate loopback processes, uses the embedded DockPipe
 task monitor, and runs both initialization-based and per-request MCP clients. Set
 `DOCKPIPE_MCP_TEST_CHROMIUM` to a qualified system Chromium executable to
