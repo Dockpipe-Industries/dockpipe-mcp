@@ -2,8 +2,6 @@
 #include "LoopbackDispatch.hpp"
 #include "TlsTransport.hpp"
 
-#include <curl/curl.h>
-
 #include <algorithm>
 #include <charconv>
 #include <chrono>
@@ -38,21 +36,6 @@ std::string credential(const char* name) {
     return value;
 }
 
-class CurlRuntime {
-public:
-    CurlRuntime() {
-        if (curl_global_init(CURL_GLOBAL_DEFAULT) != CURLE_OK)
-            throw std::runtime_error("could not initialize the loopback HTTP client");
-    }
-
-    ~CurlRuntime() {
-        curl_global_cleanup();
-    }
-
-    CurlRuntime(const CurlRuntime&) = delete;
-    CurlRuntime& operator=(const CurlRuntime&) = delete;
-};
-
 } // namespace
 
 int main(int argc, char** argv) {
@@ -68,7 +51,6 @@ int main(int argc, char** argv) {
             }))
             throw std::invalid_argument("the allowed peer requires a lowercase SHA-256 certificate fingerprint");
 
-        const CurlRuntime curl;
         const auto caller = credential("DOCKPIPE_MCP_TOKEN");
         const auto operatorToken = credential("DOCKPIPE_MCP_OPERATOR_TOKEN");
         auto credentials = dockpipe::mcp_http::BearerCredentials(caller, operatorToken);

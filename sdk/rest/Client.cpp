@@ -12,6 +12,21 @@
 namespace dockpipe::rest::v1 {
 namespace {
 
+class CurlRuntime {
+public:
+    CurlRuntime() {
+        if (curl_global_init(CURL_GLOBAL_DEFAULT) != CURLE_OK)
+            throw std::runtime_error("could not initialize the DockPipe REST client");
+    }
+
+    ~CurlRuntime() {
+        curl_global_cleanup();
+    }
+
+    CurlRuntime(const CurlRuntime&) = delete;
+    CurlRuntime& operator=(const CurlRuntime&) = delete;
+};
+
 constexpr std::size_t responseLimit = 64 * 1024;
 constexpr std::size_t responseHeaderLimit = 8 * 1024;
 
@@ -101,12 +116,13 @@ Client::Client(std::uint16_t loopbackPort, std::string bearerToken)
       authorization_("Authorization: Bearer " + bearerToken) {
     if (loopbackPort == 0 || bearerToken.empty() || bearerToken.find_first_of("\r\n") != std::string::npos)
         throw std::invalid_argument("a local DockPipe port and bearer token are required");
+    static const CurlRuntime runtime;
 }
 
 Transfer Client::Call(std::string_view method, std::string_view resource, std::span<const std::uint8_t> body,
                       const Headers& headers) const {
     if (!resource.starts_with("/api/v1/"))
-        return unavailable();
+        return {{}, TransferFailure::InvalidRequest};
     return Send(method, resource, body, headers);
 }
 
@@ -120,7 +136,7 @@ Transfer Client::Send(std::string_view method, std::string_view target, std::spa
     if ((method != "POST" && method != "GET" && method != "HEAD" && method != "DELETE") ||
         target.find_first_of("\r\n ") != std::string_view::npos ||
         target.find('\0') != std::string_view::npos)
-        return unavailable();
+        return {{}, TransferFailure::InvalidRequest};
     std::unique_ptr<CURL, decltype(&curl_easy_cleanup)> transfer(curl_easy_init(), curl_easy_cleanup);
     if (!transfer)
         return unavailable();
@@ -131,7 +147,7 @@ Transfer Client::Send(std::string_view method, std::string_view target, std::spa
         const std::string_view allowed[] = {"accept", "content-type", "mcp-protocol-version", "mcp-session-id", "last-event-id"};
         if (std::find(std::begin(allowed), std::end(allowed), field) == std::end(allowed) ||
             value.find_first_of("\r\n") != std::string::npos)
-            return unavailable();
+            return {{}, TransferFailure::InvalidRequest};
         if (!appendHeader(headers, field + ": " + value))
             return unavailable();
     }

@@ -21,6 +21,7 @@ struct Response {
 
 enum class TransferFailure {
     None,
+    InvalidRequest,
     Unavailable,
     ResponseTooLarge,
 };
