@@ -17,3 +17,17 @@ Run the matching DockPipe workflows.
 Record the exact source revision, dependency identities, platform, and tests.
 The native route suite and independent two-client runtime acceptance are
 separate qualification requirements.
+
+The cross-repository acceptance entrypoint is
+`workflows/acceptance/config.yml`. Set `DOCKPIPE_MCP_CONTRACT_DIR` to
+the pinned DockPipe wire fixture directory and `DOCKPIPE_MCP_RUNTIME_BIN`
+and `DOCKPIPE_MCP_HOST_BIN` to the matching absolute executables. The
+contract source is pinned to DockPipe
+`f1e4b06297371576e989036fa0887335e8c0e4c5` by the fixture content checksums.
+The workflow starts separate loopback processes, uses the embedded DockPipe
+task monitor, and runs the adapter with `--rest-only`. Set
+`DOCKPIPE_MCP_TEST_CHROMIUM` to a qualified system Chromium executable to
+include the browser fixture.
+For a DockPipe runtime built with the REST-only listener, set
+`DOCKPIPE_MCP_REQUIRE_REST_ONLY_RUNTIME=1` to launch the runtime with the MCP
+endpoint disabled and verify the backend returns HTTP 404 for `/mcp`.

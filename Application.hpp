@@ -15,6 +15,8 @@ using dockpipe_mcp_routes::source::Dockpipe::Mcp::Http::Operation;
 using dockpipe_mcp_routes::source::Dockpipe::Mcp::Http::Route;
 using dockpipe_mcp_routes::source::Dockpipe::Mcp::Http::Router;
 using dockpipe_mcp_routes::source::Dockpipe::Mcp::Http::WorkflowMutation;
+enum class McpBackend { RestOnly, Compatibility };
+
 using Dispatch = std::function<pipelang::model::Result<pipeserve::HttpResponse>(
     const Route&, BearerRole, const std::optional<WorkflowMutation>&, const pipeserve::HttpRequest&)>;
 
@@ -22,7 +24,8 @@ using Dispatch = std::function<pipelang::model::Result<pipeserve::HttpResponse>(
 // credential policy before passing the request to the service dispatcher.
 class Application final : public pipeserve::IHttpApplication {
 public:
-    Application(std::string authority, BearerCredentials credentials, Dispatch dispatch);
+    Application(std::string authority, BearerCredentials credentials, Dispatch dispatch,
+                McpBackend backend = McpBackend::Compatibility);
 
     pipelang::model::Result<pipeserve::HttpResponse> Handle(pipeserve::HttpRequest request) override;
 
@@ -32,6 +35,7 @@ private:
     std::string origin_;
     BearerCredentials credentials_;
     Dispatch dispatch_;
+    McpBackend backend_;
 };
 
 } // namespace dockpipe::mcp_http

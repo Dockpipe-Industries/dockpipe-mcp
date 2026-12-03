@@ -9,8 +9,8 @@ Keep these responsibilities separate and place policy where the protected
 resource is owned.
 
 The initial extraction carries over DockPipe's existing PipeServe transition
-host and compatibility contract. Its bounded Go MCP compatibility forwarding
-remains until the standalone tool discovery and invocation path can use REST
-throughout. Qualify the REST-only path against an independently running DockPipe
-service before making the standalone host the default. Keep old public tool
-names, shapes, and approval behavior covered by the shared contract.
+host and compatibility contract. Start the standalone host with `--rest-only` to
+qualify initialization-based Streamable HTTP clients against the DockPipe REST
+API. The compatibility mode still serves the newer per-request protocol while
+the adapter adds native support. Keep public tool names, response shapes, and
+approval behavior covered by the shared contract.

@@ -39,8 +39,9 @@ std::string credential(const char* name) {
 } // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 6) {
-        std::cerr << "usage: dockpipe_mcp_transition_host SERVER_CERT SERVER_KEY CLIENT_CA CLIENT_FINGERPRINT DOCKPIPE_PORT\n";
+    const bool restOnly = argc == 7 && std::string_view(argv[6]) == "--rest-only";
+    if (argc != 6 && !restOnly) {
+        std::cerr << "usage: dockpipe_mcp_transition_host SERVER_CERT SERVER_KEY CLIENT_CA CLIENT_FINGERPRINT DOCKPIPE_PORT [--rest-only]\n";
         return 2;
     }
 
@@ -64,8 +65,9 @@ int main(int argc, char** argv) {
         const auto transport = std::make_shared<pipeserve::TlsTransport>(configuration);
         const auto authority = configuration.address + ":" + std::to_string(transport->port());
 
+        const auto backend = restOnly ? dockpipe::mcp_http::McpBackend::RestOnly : dockpipe::mcp_http::McpBackend::Compatibility;
         const auto application = std::make_shared<dockpipe::mcp_http::Application>(
-            authority, std::move(credentials), dockpipe::mcp_http::LoopbackDispatch(port, caller, operatorToken));
+            authority, std::move(credentials), dockpipe::mcp_http::LoopbackDispatch(port, caller, operatorToken), backend);
         auto allowed = pipelang::model::List<std::string>::Empty();
         allowed.add(fingerprint);
         pipeserve::Server server(transport, application, allowed);
