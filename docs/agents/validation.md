@@ -34,4 +34,6 @@ endpoint disabled and verify the backend returns HTTP 404 for `/mcp`.
 
 Hosted Linux x64 acceptance builds the backend source pinned in
 `tooling/native-source.lock` through its own DockPipe build workflow, then
-requires HTTP 404 from its MCP endpoint before running the wire fixtures.
+requires HTTP 404 from its MCP endpoint before running the wire fixtures against
+the executable extracted from the checksum-verified package. Successful hosted
+jobs attach the archive and its SHA-256 file for review.
