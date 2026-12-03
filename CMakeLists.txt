@@ -40,7 +40,12 @@ pipelang_add_model(dockpipe_mcp_routes
     SOURCE_LIBRARIES "${source_references}"
     OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/generated")
 
-add_library(dockpipe_mcp_pipeserve STATIC Application.cpp BearerCredentials.cpp McpArguments.cpp McpWorkflowCalls.cpp)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/contracts/core-tools.v1.json")
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/contracts/core-tools.v1.json" CORE_TOOL_CONTRACT)
+configure_file(contracts/CoreTools.hpp.in CoreTools.hpp @ONLY)
+add_library(dockpipe_mcp_pipeserve STATIC
+    Application.cpp BearerCredentials.cpp McpArguments.cpp McpDiscovery.cpp McpLifecycle.cpp McpWorkflowCalls.cpp)
+target_include_directories(dockpipe_mcp_pipeserve PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(dockpipe_mcp_pipeserve PUBLIC dockpipe_mcp_routes PipeServe::PipeServe PRIVATE OpenSSL::Crypto PipeLang::JsonReader)
 target_include_directories(dockpipe_mcp_pipeserve PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_features(dockpipe_mcp_pipeserve PUBLIC cxx_std_20)

@@ -1,5 +1,6 @@
 // Copyright DockPipe contributors. SPDX-License-Identifier: Apache-2.0
 #include "Application.hpp"
+#include "McpLifecycle.hpp"
 #include "McpWorkflowCalls.hpp"
 
 #include <pipelang/json/ReaderAdapter.hpp>
@@ -103,6 +104,9 @@ pipelang::model::Result<pipeserve::HttpResponse> Application::Handle(pipeserve::
 
     request.headers.remove("authorization");
     if (route.operation == Operation::Mcp) {
+        auto lifecycle = handleMcpLifecycle(request, role, dispatch_);
+        if (lifecycle)
+            return Response::Success(std::move(*lifecycle));
         auto lookup = tryMcpWorkflowCall(request, role, dispatch_);
         if (lookup.has_value())
             return Response::Success(std::move(*lookup));

@@ -1,0 +1,1205 @@
+[
+  {
+    "description": "Read the operator review state for a validated revision. Approval credentials are separate.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "revision_id": {
+          "type": "string",
+          "description": "Validated Dockpipe workflow digest"
+        }
+      },
+      "required": [
+        "revision_id"
+      ],
+      "additionalProperties": false
+    },
+    "name": "dockpipe.approval.status",
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "revision_id": {
+          "type": "string"
+        },
+        "digest": {
+          "type": "string"
+        },
+        "worker": {
+          "type": "object",
+          "properties": {
+            "node": {
+              "type": "string"
+            },
+            "fingerprint": {
+              "type": "string"
+            },
+            "generation": {
+              "type": "string"
+            },
+            "root": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "node",
+            "fingerprint",
+            "generation",
+            "root"
+          ],
+          "additionalProperties": false
+        },
+        "status": {
+          "type": "string"
+        },
+        "expires_at": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "revision_id",
+        "digest",
+        "status"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "description": "Read the running Dockpipe binary's public command and option guide.",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false
+    },
+    "name": "dockpipe.cli.commands",
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "sections": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "intro": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "entries": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "usage": {
+                      "type": "string"
+                    },
+                    "description": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "usage"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "sections"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "description": "Create an immutable Dockpipe argument revision for operator approval.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "arguments": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "Exact Dockpipe argument vector for operator review"
+        }
+      },
+      "required": [
+        "arguments"
+      ],
+      "additionalProperties": false
+    },
+    "name": "dockpipe.cli.prepare",
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "revision_id": {
+          "type": "string"
+        },
+        "digest": {
+          "type": "string"
+        },
+        "diagnostics": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "diagnostics"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "description": "Start an approved Dockpipe command revision. Poll the shared run ID for output and exit status.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "revision_id": {
+          "type": "string",
+          "description": "Validated workflow revision"
+        },
+        "target": {
+          "type": "string",
+          "description": "Use paired for a saved-workflow delivery, or local for other revisions"
+        },
+        "approval_id": {
+          "type": "string",
+          "description": "Operator-issued approval reference"
+        },
+        "idempotency_key": {
+          "type": "string",
+          "description": "Unique key for this start request"
+        }
+      },
+      "required": [
+        "revision_id",
+        "target",
+        "approval_id",
+        "idempotency_key"
+      ],
+      "additionalProperties": false
+    },
+    "name": "dockpipe.cli.run",
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "started_at": {
+          "type": "string"
+        },
+        "finished_at": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "cancel_requested": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "revision_id": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "exit_code": {
+          "type": [
+            "null",
+            "integer"
+          ]
+        },
+        "output": {
+          "type": "string"
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "failure_reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "started_at",
+        "id",
+        "revision_id",
+        "status"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "description": "Start an approved environment apply revision and return its monitored run ID.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "revision_id": {
+          "type": "string",
+          "description": "Validated workflow revision"
+        },
+        "target": {
+          "type": "string",
+          "description": "Use paired for a saved-workflow delivery, or local for other revisions"
+        },
+        "approval_id": {
+          "type": "string",
+          "description": "Operator-issued approval reference"
+        },
+        "idempotency_key": {
+          "type": "string",
+          "description": "Unique key for this start request"
+        }
+      },
+      "required": [
+        "revision_id",
+        "target",
+        "approval_id",
+        "idempotency_key"
+      ],
+      "additionalProperties": false
+    },
+    "name": "dockpipe.environment.apply",
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "started_at": {
+          "type": "string"
+        },
+        "finished_at": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "cancel_requested": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "revision_id": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "exit_code": {
+          "type": [
+            "null",
+            "integer"
+          ]
+        },
+        "output": {
+          "type": "string"
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "failure_reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "started_at",
+        "id",
+        "revision_id",
+        "status"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "description": "Request cancellation of a local workflow run. Read the run to observe its terminal result.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "run_id": {
+          "type": "string",
+          "description": "Dockpipe run ID"
+        }
+      },
+      "required": [
+        "run_id"
+      ],
+      "additionalProperties": false
+    },
+    "name": "dockpipe.run.cancel",
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "started_at": {
+          "type": "string"
+        },
+        "finished_at": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "cancel_requested": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "revision_id": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "exit_code": {
+          "type": [
+            "null",
+            "integer"
+          ]
+        },
+        "output": {
+          "type": "string"
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "failure_reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "started_at",
+        "id",
+        "revision_id",
+        "status"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "description": "Read retained workflow run lifecycle events after a run-local sequence.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "run_id": {
+          "type": "string",
+          "description": "Exact DockPipe run ID"
+        },
+        "after": {
+          "type": "integer",
+          "description": "Last event sequence already received for this run",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "run_id"
+      ],
+      "additionalProperties": false
+    },
+    "name": "dockpipe.run.events",
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "run_id": {
+          "type": "string"
+        },
+        "revision_id": {
+          "type": "string"
+        },
+        "events": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "string"
+              },
+              "sequence": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "type": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "exit_code": {
+                "type": [
+                  "null",
+                  "integer"
+                ]
+              },
+              "cancel_requested": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "at",
+              "sequence",
+              "type"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "next_after": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "terminal": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "run_id",
+        "revision_id",
+        "events",
+        "next_after",
+        "terminal"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "description": "Read an existing Dockpipe workflow run by ID.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "run_id": {
+          "type": "string",
+          "description": "Dockpipe run ID"
+        }
+      },
+      "required": [
+        "run_id"
+      ],
+      "additionalProperties": false
+    },
+    "name": "dockpipe.run.get",
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "started_at": {
+          "type": "string"
+        },
+        "finished_at": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "cancel_requested": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "revision_id": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "exit_code": {
+          "type": [
+            "null",
+            "integer"
+          ]
+        },
+        "output": {
+          "type": "string"
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "failure_reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "started_at",
+        "id",
+        "revision_id",
+        "status"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "description": "List active and retained local workflow runs.",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false
+    },
+    "name": "dockpipe.run.list",
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "runs": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "started_at": {
+                "type": "string"
+              },
+              "finished_at": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "cancel_requested": {
+                "type": "boolean"
+              },
+              "id": {
+                "type": "string"
+              },
+              "revision_id": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "exit_code": {
+                "type": [
+                  "null",
+                  "integer"
+                ]
+              },
+              "output": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "failure_reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "started_at",
+              "id",
+              "revision_id",
+              "status"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "runs"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "description": "Read or edit a YAML buffer with the Workflow Studio editor. Returns the edited source and document without saving or executing.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string"
+        },
+        "edits": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "operation": {
+                "type": "string"
+              },
+              "path": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "value": true,
+              "destination": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "operation",
+              "path"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "source"
+      ],
+      "additionalProperties": false
+    },
+    "name": "dockpipe.workflow.document.edit",
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string"
+        },
+        "document": true
+      },
+      "required": [
+        "source",
+        "document"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "description": "Preview the ordered steps and exact worker of a validated inline host workflow revision.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "revision_id": {
+          "type": "string",
+          "description": "Validated Dockpipe workflow digest"
+        }
+      },
+      "required": [
+        "revision_id"
+      ],
+      "additionalProperties": false
+    },
+    "name": "dockpipe.workflow.plan",
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "test_script": {
+          "type": "string"
+        },
+        "revision_id": {
+          "type": "string"
+        },
+        "digest": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "worker": {
+          "type": "object",
+          "properties": {
+            "node": {
+              "type": "string"
+            },
+            "fingerprint": {
+              "type": "string"
+            },
+            "generation": {
+              "type": "string"
+            },
+            "root": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "node",
+            "fingerprint",
+            "generation",
+            "root"
+          ],
+          "additionalProperties": false
+        },
+        "steps": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "position": {
+                "type": "integer"
+              },
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "position",
+              "name",
+              "kind"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "artifacts": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "revision_id",
+        "digest",
+        "steps"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "description": "Read the exact YAML or arguments of a retained revision.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "revision_id": {
+          "type": "string",
+          "description": "Validated Dockpipe workflow digest"
+        }
+      },
+      "required": [
+        "revision_id"
+      ],
+      "additionalProperties": false
+    },
+    "name": "dockpipe.workflow.revision.get",
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "dependency_inventory": {
+          "type": [
+            "null",
+            "object"
+          ],
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "version": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "version"
+          ],
+          "additionalProperties": false
+        },
+        "kind": {
+          "type": "string"
+        },
+        "command": {
+          "type": [
+            "null",
+            "object"
+          ],
+          "properties": {
+            "arguments": {
+              "type": [
+                "null",
+                "array"
+              ],
+              "items": {
+                "type": "string"
+              },
+              "description": "Exact Dockpipe argument vector for operator review"
+            }
+          },
+          "required": [
+            "arguments"
+          ],
+          "additionalProperties": false
+        },
+        "id": {
+          "type": "string"
+        },
+        "digest": {
+          "type": "string"
+        },
+        "yaml": {
+          "type": "string"
+        },
+        "worker": {
+          "type": "object",
+          "properties": {
+            "node": {
+              "type": "string"
+            },
+            "fingerprint": {
+              "type": "string"
+            },
+            "generation": {
+              "type": "string"
+            },
+            "root": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "node",
+            "fingerprint",
+            "generation",
+            "root"
+          ],
+          "additionalProperties": false
+        },
+        "artifacts": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "provisioning_workflow": {
+          "type": [
+            "null",
+            "object"
+          ],
+          "properties": {
+            "locator": {
+              "type": "string"
+            },
+            "sha256": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "locator",
+            "sha256"
+          ],
+          "additionalProperties": false
+        },
+        "workspace_delivery": {
+          "type": [
+            "null",
+            "object"
+          ],
+          "properties": {
+            "source_digest": {
+              "type": "string"
+            },
+            "bundle_digest": {
+              "type": "string"
+            },
+            "bundle": {
+              "type": "object",
+              "properties": {
+                "workflow_file": {
+                  "type": "string"
+                },
+                "test_script": {
+                  "type": "string"
+                },
+                "files": {
+                  "type": [
+                    "null",
+                    "array"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "path": {
+                        "type": "string"
+                      },
+                      "data": {
+                        "type": [
+                          "null",
+                          "array"
+                        ],
+                        "items": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 255
+                        }
+                      },
+                      "executable": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "data"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "artifacts": {
+                  "type": [
+                    "null",
+                    "array"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "cli_arguments": {
+                  "type": [
+                    "null",
+                    "array"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "package_runtime_artifacts": {
+                  "type": "boolean"
+                },
+                "package_dependency_digests": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "workflow_file",
+                "files"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "source_digest",
+            "bundle_digest",
+            "bundle"
+          ],
+          "additionalProperties": false
+        },
+        "paired_profile": {
+          "type": [
+            "null",
+            "object"
+          ],
+          "properties": {
+            "target": {
+              "type": "object",
+              "properties": {
+                "node": {
+                  "type": "string"
+                },
+                "fingerprint": {
+                  "type": "string"
+                },
+                "generation": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "node",
+                "fingerprint",
+                "generation"
+              ],
+              "additionalProperties": false
+            },
+            "profile": {
+              "type": "string"
+            },
+            "arguments": {
+              "type": [
+                "null",
+                "array"
+              ],
+              "items": {
+                "type": "string"
+              },
+              "description": "Optional exact installed DockPipe argv to require from the paired worker"
+            },
+            "broker_fingerprint": {
+              "type": "string"
+            },
+            "profile_argv_sha256": {
+              "type": "string"
+            },
+            "bundle_digest": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "target",
+            "profile",
+            "broker_fingerprint"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "id",
+        "digest"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "description": "Start an approved workflow revision on its reviewed target.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "revision_id": {
+          "type": "string",
+          "description": "Validated workflow revision"
+        },
+        "target": {
+          "type": "string",
+          "description": "Use paired for a saved-workflow delivery, or local for other revisions"
+        },
+        "approval_id": {
+          "type": "string",
+          "description": "Operator-issued approval reference"
+        },
+        "idempotency_key": {
+          "type": "string",
+          "description": "Unique key for this start request"
+        }
+      },
+      "required": [
+        "revision_id",
+        "target",
+        "approval_id",
+        "idempotency_key"
+      ],
+      "additionalProperties": false
+    },
+    "name": "dockpipe.workflow.run",
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "started_at": {
+          "type": "string"
+        },
+        "finished_at": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "cancel_requested": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "revision_id": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "exit_code": {
+          "type": [
+            "null",
+            "integer"
+          ]
+        },
+        "output": {
+          "type": "string"
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "failure_reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "started_at",
+        "id",
+        "revision_id",
+        "status"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "description": "Validate a self-contained Dockpipe workflow revision.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "yaml": {
+          "type": "string",
+          "description": "Self-contained workflow YAML"
+        },
+        "artifacts": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "Exact output paths to publish with the result"
+        }
+      },
+      "required": [
+        "yaml"
+      ],
+      "additionalProperties": false
+    },
+    "name": "dockpipe.workflow.validate",
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "revision_id": {
+          "type": "string"
+        },
+        "digest": {
+          "type": "string"
+        },
+        "diagnostics": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "diagnostics"
+      ],
+      "additionalProperties": false
+    }
+  }
+]

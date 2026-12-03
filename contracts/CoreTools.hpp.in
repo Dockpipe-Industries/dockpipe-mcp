@@ -1,0 +1,6 @@
+// Copyright DockPipe contributors. SPDX-License-Identifier: Apache-2.0
+#pragma once
+
+namespace dockpipe::mcp_http {
+inline constexpr char coreTools[] = R"TOOLS(@CORE_TOOL_CONTRACT@)TOOLS";
+}

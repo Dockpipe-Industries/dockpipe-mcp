@@ -28,12 +28,14 @@ public:
 };
 
 constexpr std::size_t responseLimit = 64 * 1024;
+constexpr std::size_t discoveryResponseLimit = 256 * 1024;
 constexpr std::size_t responseHeaderLimit = 8 * 1024;
 
 struct Reply {
     Response response;
     std::size_t headerBytes = 0;
     bool oversized = false;
+    std::size_t bodyLimit = responseLimit;
 };
 
 Transfer unavailable(bool oversized = false) {
@@ -85,7 +87,7 @@ std::size_t receiveHeader(char* data, std::size_t size, std::size_t count, void*
 
 std::size_t receiveBody(char* data, std::size_t size, std::size_t count, void* state) noexcept {
     auto& reply = *static_cast<Reply*>(state);
-    if (size != 1 || count > responseLimit - reply.response.body.size()) {
+    if (size != 1 || count > reply.bodyLimit - reply.response.body.size()) {
         reply.oversized = true;
         return 0;
     }
@@ -153,6 +155,8 @@ Transfer Client::Send(std::string_view method, std::string_view target, std::spa
     }
 
     Reply reply;
+    if (method == "GET" && target == "/api/v1/capabilities")
+        reply.bodyLimit = discoveryResponseLimit;
     const std::string requestTarget(target);
     const std::string requestMethod(method);
     auto* handle = transfer.get();

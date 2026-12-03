@@ -213,6 +213,17 @@ void serveRoute() {
                     return Result<HttpResponse>::Success(HttpResponse{
                         202, "application/json", ByteBuffer::FromUtf8("{\"id\":\"existing-run\",\"cancel_requested\":true}\n"),
                     });
+                case Operation::ListCapabilities:
+                    require(request.method == "GET" && request.path == "/api/v1/capabilities",
+                            "MCP tool discovery did not use the REST capability registry");
+                    return Result<HttpResponse>::Success(HttpResponse{
+                        200, "application/json",
+                        ByteBuffer::FromUtf8(R"([{"name":"dockpipe.fixture","description":"Fixture","input_schema":{"type":"object"}}])"),
+                    });
+                case Operation::StartEnvironmentApply:
+                    if (request.method == "HEAD")
+                        return Result<HttpResponse>::Success(HttpResponse{404, "application/json", {}});
+                    break;
                 case Operation::ReadCapability:
                     require(request.method == "GET" && request.path == "/api/v1/capabilities/" + route.resource,
                             "generic MCP dispatch did not read the exact live capability contract");
@@ -342,6 +353,34 @@ void serveRoute() {
     };
     const auto caller = "Bearer " + callerToken;
     const auto operatorBearer = "Bearer " + operatorToken;
+    const std::string initializationHeaders =
+        "Accept: text/event-stream, application/json\r\nContent-Type: application/json\r\n";
+    const std::string initialize =
+        R"({"jsonrpc":"2.0","id":"session","method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"fixture","version":"1"}}})";
+    const int beforeLifecycle = calls;
+    require(request("POST", "/mcp", caller, "", "fixture", initialize, initializationHeaders) == 200 &&
+            transport->output.decodeUtf8().find(R"("id":"session")") != std::string::npos &&
+            transport->output.decodeUtf8().find(R"("protocolVersion":"2025-11-25")") != std::string::npos,
+            "MCP initialization did not negotiate the standalone protocol");
+    const std::string initializedHeaders = initializationHeaders + "MCP-Protocol-Version: 2025-11-25\r\n";
+    require(request("POST", "/mcp", caller, "", "fixture",
+                    R"({"jsonrpc":"2.0","method":"notifications/initialized"})", initializedHeaders) == 202,
+            "standalone MCP did not accept the initialization notification");
+    require(request("POST", "/mcp", caller, "", "fixture",
+                    R"({"jsonrpc":"2.0","id":17,"method":"ping"})", initializedHeaders) == 200 &&
+            transport->output.decodeUtf8().find(R"("id":17,"result":{})") != std::string::npos,
+            "standalone MCP ping did not preserve the JSON-RPC request identity");
+    require(request("POST", "/mcp", operatorBearer, "", "fixture", initialize, initializationHeaders) == 401 &&
+            calls == beforeLifecycle, "MCP lifecycle bypassed authorization or reached DockPipe");
+
+    const int beforeDiscovery = calls;
+    require(request("POST", "/mcp", caller, "", "fixture",
+                    R"({"jsonrpc":"2.0","id":18,"method":"tools/list"})", initializedHeaders) == 200 &&
+            calls == beforeDiscovery + 3 &&
+            transport->output.decodeUtf8().find("dockpipe.fixture") != std::string::npos &&
+            transport->output.decodeUtf8().find("dockpipe.workflow.validate") != std::string::npos &&
+            transport->output.decodeUtf8().find("dockpipe.environment.apply") == std::string::npos,
+            "standalone tool discovery omitted a REST operation or exposed an unavailable tool");
     require(request("POST", "/api/v1/approvals", operatorBearer, "", "fixture",
                     R"({"Revision_ID":"rev","digest":"digest"})") == 201, "typed approval did not reach the service");
     require(request("POST", "/api/v1/runs", caller, "", "fixture",
