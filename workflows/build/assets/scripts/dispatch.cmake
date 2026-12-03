@@ -32,7 +32,7 @@ if(DOCKPIPE_MCP_OPERATION STREQUAL "build")
         -DPIPELANG_SDK_PREFIX=$ENV{PIPELANG_SDK_PREFIX}
         -DPIPELANG_SDK_MANIFEST_SHA256=$ENV{PIPELANG_SDK_MANIFEST_SHA256}
         -DPIPESERVE_PREFIX=$ENV{PIPESERVE_PREFIX}
-        -DDOCKPIPE_MCP_BUILD_TRANSITION_HOST=ON)
+        -DDOCKPIPE_MCP_BUILD_HOST=ON)
     run_checked(600 "${CMAKE_COMMAND}" --build "${build_dir}" --config Release --parallel 2)
 elseif(DOCKPIPE_MCP_OPERATION STREQUAL "test")
     run_checked(120 "${CMAKE_CTEST_COMMAND}" --test-dir "${build_dir}" --build-config Release

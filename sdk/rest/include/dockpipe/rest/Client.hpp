@@ -38,10 +38,6 @@ public:
     Transfer Call(std::string_view method, std::string_view resource, std::span<const std::uint8_t> body,
                   const Headers& headers = {}) const;
 
-    // Used only while clients still qualify the migration fallback.
-    Transfer ForwardMcpCompatibility(std::string_view method, std::span<const std::uint8_t> body,
-                                     const Headers& headers) const;
-
 private:
     Transfer Send(std::string_view method, std::string_view target, std::span<const std::uint8_t> body,
                   const Headers& headers) const;

@@ -48,6 +48,8 @@ def main():
     if os.environ.get("DOCKPIPE_MCP_TEST_CHROMIUM"):
         chromium = absolute_input("DOCKPIPE_MCP_TEST_CHROMIUM")
     fixture = load_contract(directory)
+    from modern_contract import verify_modern
+
     original_listener = fixture.listener
     runtime_rest_only = os.environ.get("DOCKPIPE_MCP_REQUIRE_REST_ONLY_RUNTIME") == "1"
 
@@ -67,6 +69,7 @@ def main():
         browser = fixture.browser_fixture_page() if chromium else contextlib.nullcontext()
         with browser as page:
             fixture.run(str(runtime), str(host), root, str(chromium) if chromium else None, page, False)
+        verify_modern(fixture, root / "modern", runtime, host)
 
 
 if __name__ == "__main__":

@@ -21,11 +21,11 @@ void stop(int) {
     stopping = 1;
 }
 
-std::uint16_t parsePort(std::string_view input) {
+std::uint16_t parsePort(std::string_view input, std::string_view owner) {
     std::uint16_t port = 0;
     const auto parsed = std::from_chars(input.data(), input.data() + input.size(), port);
     if (port == 0 || parsed.ec != std::errc{} || parsed.ptr != input.data() + input.size())
-        throw std::invalid_argument("the DockPipe backend requires a local TCP port");
+        throw std::invalid_argument(std::string(owner) + " requires a TCP port between 1 and 65535");
     return port;
 }
 
@@ -39,13 +39,21 @@ std::string credential(const char* name) {
 } // namespace
 
 int main(int argc, char** argv) {
-    const bool restOnly = argc == 7 && std::string_view(argv[6]) == "--rest-only";
-    if (argc != 6 && !restOnly) {
-        std::cerr << "usage: dockpipe_mcp_transition_host SERVER_CERT SERVER_KEY CLIENT_CA CLIENT_FINGERPRINT DOCKPIPE_PORT [--rest-only]\n";
+    if (argc < 6) {
+        std::cerr << "usage: dockpipe-mcp SERVER_CERT SERVER_KEY CLIENT_CA CLIENT_FINGERPRINT DOCKPIPE_PORT [--port PORT]\n";
         return 2;
     }
 
     try {
+        std::uint16_t listenerPort = 0;
+        for (int index = 6; index < argc; ++index) {
+            const std::string_view option = argv[index];
+            if (option == "--rest-only")
+                continue;
+            if (option != "--port" || listenerPort != 0 || index + 1 == argc)
+                throw std::invalid_argument("expected a single --port PORT option");
+            listenerPort = parsePort(argv[++index], "the MCP listener");
+        }
         const std::string fingerprint = argv[4];
         if (fingerprint.size() != 64 || !std::all_of(fingerprint.begin(), fingerprint.end(), [](char character) {
                 return (character >= '0' && character <= '9') || (character >= 'a' && character <= 'f');
@@ -55,19 +63,18 @@ int main(int argc, char** argv) {
         const auto caller = credential("DOCKPIPE_MCP_TOKEN");
         const auto operatorToken = credential("DOCKPIPE_MCP_OPERATOR_TOKEN");
         auto credentials = dockpipe::mcp_http::BearerCredentials(caller, operatorToken);
-        const auto port = parsePort(argv[5]);
+        const auto port = parsePort(argv[5], "the DockPipe backend");
 
         pipeserve::TlsConfiguration configuration;
-        configuration.port = 0;
+        configuration.port = listenerPort;
         configuration.certificateFile = argv[1];
         configuration.privateKeyFile = argv[2];
         configuration.clientAuthorityFile = argv[3];
         const auto transport = std::make_shared<pipeserve::TlsTransport>(configuration);
         const auto authority = configuration.address + ":" + std::to_string(transport->port());
 
-        const auto backend = restOnly ? dockpipe::mcp_http::McpBackend::RestOnly : dockpipe::mcp_http::McpBackend::Compatibility;
         const auto application = std::make_shared<dockpipe::mcp_http::Application>(
-            authority, std::move(credentials), dockpipe::mcp_http::LoopbackDispatch(port, caller, operatorToken), backend);
+            authority, std::move(credentials), dockpipe::mcp_http::LoopbackDispatch(port, caller, operatorToken));
         auto allowed = pipelang::model::List<std::string>::Empty();
         allowed.add(fingerprint);
         pipeserve::Server server(transport, application, allowed);

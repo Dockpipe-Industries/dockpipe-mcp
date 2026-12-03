@@ -73,7 +73,7 @@ std::size_t receiveHeader(char* data, std::size_t size, std::size_t count, void*
         if (line.starts_with("HTTP/")) {
             reply.response.headers.clear();
         } else {
-            constexpr std::array names{"www-authenticate", "allow", "mcp-session-id"};
+            constexpr std::array names{"www-authenticate", "allow"};
             for (std::string_view name : names) {
                 if (headerIs(line, name))
                     reply.response.headers.emplace_back(name, fieldValue(line, name.size()));
@@ -128,11 +128,6 @@ Transfer Client::Call(std::string_view method, std::string_view resource, std::s
     return Send(method, resource, body, headers);
 }
 
-Transfer Client::ForwardMcpCompatibility(std::string_view method, std::span<const std::uint8_t> body,
-                                         const Headers& headers) const {
-    return Send(method, "/mcp", body, headers);
-}
-
 Transfer Client::Send(std::string_view method, std::string_view target, std::span<const std::uint8_t> bytes,
                       const Headers& requestHeaders) const {
     if ((method != "POST" && method != "GET" && method != "HEAD" && method != "DELETE") ||
@@ -146,7 +141,7 @@ Transfer Client::Send(std::string_view method, std::string_view target, std::spa
     if (!appendHeader(headers, authorization_))
         return unavailable();
     for (const auto& [field, value] : requestHeaders) {
-        const std::string_view allowed[] = {"accept", "content-type", "mcp-protocol-version", "mcp-session-id", "last-event-id"};
+        const std::string_view allowed[] = {"accept", "content-type"};
         if (std::find(std::begin(allowed), std::end(allowed), field) == std::end(allowed) ||
             value.find_first_of("\r\n") != std::string::npos)
             return {{}, TransferFailure::InvalidRequest};

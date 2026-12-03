@@ -17,11 +17,13 @@ LoopbackDispatch::LoopbackDispatch(std::uint16_t servicePort, std::string caller
 Response LoopbackDispatch::operator()(const Route& route, BearerRole role,
                                       const std::optional<WorkflowMutation>&,
                                       const pipeserve::HttpRequest& request) const {
+    if (route.operation == Operation::Mcp)
+        return Response::Failure("the DockPipe backend only accepts REST requests");
     if (role != BearerRole::Caller && role != BearerRole::Operator)
         return Response::Failure("a verified DockPipe bearer role is required");
 
     rest::v1::Headers headers;
-    constexpr std::array fields{"accept", "content-type", "mcp-protocol-version", "mcp-session-id", "last-event-id"};
+    constexpr std::array fields{"accept", "content-type"};
     for (const auto* field : fields) {
         const auto value = request.headers.tryGet(field);
         if (value.has_value())
@@ -30,9 +32,7 @@ Response LoopbackDispatch::operator()(const Route& route, BearerRole role,
 
     const auto& client = role == BearerRole::Operator ? operator_ : caller_;
     const auto& body = request.body.values();
-    auto transfer = route.operation == Operation::Mcp
-        ? client.ForwardMcpCompatibility(request.method, body, headers)
-        : client.Call(request.method, request.path, body, headers);
+    auto transfer = client.Call(request.method, request.path, body, headers);
     if (transfer.failure != TransferFailure::None) {
         const char* error = transfer.failure == TransferFailure::ResponseTooLarge
             ? "{\"error\":\"DockPipe response exceeds PipeServe preview bounds\"}\n"

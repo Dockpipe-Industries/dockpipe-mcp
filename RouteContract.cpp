@@ -308,8 +308,7 @@ void serveRoute() {
                     });
                 }
                 case Operation::Mcp:
-                    require(role == BearerRole::Caller, "operator reached the caller-only MCP operation");
-                    break;
+                    throw std::runtime_error("an MCP request was sent to the REST backend");
                 case Operation::ReadApproval:
                     require(route.resource == "fixture-revision" && request.path == "/api/v1/approval-requests/fixture-revision",
                             "approval request lost its revision");
@@ -418,7 +417,7 @@ void serveRoute() {
     require(request("POST", "/api/v1/runs", caller, "", "fixture", R"({"target":true})") == 400 &&
             request("POST", "/api/v1/workflow-revisions", caller, "", "fixture", R"({"yaml":"text"} {})") == 400,
             "malformed workflow request was dispatched");
-    require(request("POST", "/mcp", caller, "https://fixture") == 200, "caller MCP request did not reach the service");
+    require(request("POST", "/mcp", caller, "https://fixture") == 400, "invalid MCP input did not fail in the adapter");
     require(request("GET", "/api/v1/approval-requests/fixture-revision", caller) == 200 &&
             request("GET", "/api/v1/approval-requests/fixture-revision", operatorBearer) == 200,
             "both roles must be able to read the exact review");
@@ -559,11 +558,12 @@ void serveRoute() {
         const std::string input = "{\"jsonrpc\":\"2.0\",\"id\":21,\"method\":\"tools/call\",\"params\":{\"name\":\"" +
             std::string(tool) + "\",\"arguments\":{}}}";
         const int beforeFallback = calls;
-        require(request("POST", "/mcp", caller, "", "fixture", input, protocolHeaders) == 200 && calls == beforeFallback + 2,
+        const int expectedCalls = std::string_view(tool) == "dockpipe.disabled" ? 1 : 2;
+        require(request("POST", "/mcp", caller, "", "fixture", input, protocolHeaders) == 200 && calls == beforeFallback + expectedCalls,
                 "capability did not route to its current grant and handler");
         const auto output = transport->output.decodeUtf8();
         if (std::string_view(tool) == "dockpipe.disabled")
-            require(output.ends_with(input), "a disabled capability bypassed the compatibility listing");
+            require(output.find(R"("code":-32602)") != std::string::npos, "a disabled capability did not return an MCP error");
         else
             require(output.find("invalid browser action") != std::string::npos,
                     "browser input validation did not reach DockPipe REST");
@@ -636,9 +636,10 @@ void strictRestBoundary() {
                 });
             require(route.operation == Operation::ReadCapability, "unrecognized MCP request dispatched an unexpected operation");
             return Result<HttpResponse>::Success(HttpResponse{404, "application/json", {}});
-        }, dockpipe::mcp_http::McpBackend::RestOnly);
+        });
 
-    const auto sendMcp = [&](std::string_view method, std::string_view body, std::string_view version) {
+    const auto sendMcp = [&](std::string_view method, std::string_view body, std::string_view version,
+                             std::string_view mcpMethod = {}, std::string_view name = {}) {
         HttpRequest request;
         request.method = method;
         request.path = "/mcp";
@@ -648,6 +649,10 @@ void strictRestBoundary() {
         request.headers.add("content-type", "application/json; charset=utf-8");
         if (!version.empty())
             request.headers.add("mcp-protocol-version", std::string(version));
+        if (!mcpMethod.empty())
+            request.headers.add("mcp-method", std::string(mcpMethod));
+        if (!name.empty())
+            request.headers.add("mcp-name", std::string(name));
         request.body = ByteBuffer::FromUtf8(std::string(body));
         const auto response = app.Handle(std::move(request));
         require(response.is_success(), "REST-only mode did not produce an HTTP response");
@@ -667,6 +672,34 @@ void strictRestBoundary() {
         R"({"jsonrpc":"2.0","id":34,"method":"tools/call","params":{"name":"dockpipe.missing","arguments":{}}})", "2025-06-18");
     require(unknown.status == 200 && unknown.body.decodeUtf8().find(R"("code":-32602)") != std::string::npos,
             "a missing REST tool did not produce a JSON-RPC error");
+    const auto modern = "2026-07-28";
+    const std::string requestMetadata =
+        R"("_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}})";
+    const std::string discovery =
+        R"({"jsonrpc":"2.0","id":35,"method":"server/discover","params":{)" + requestMetadata + "}}";
+    const auto discoveryResponse = sendMcp("POST", discovery, modern, "server/discover");
+    require(discoveryResponse.status == 200 &&
+            discoveryResponse.body.decodeUtf8().find(R"("supportedVersions":["2026-07-28")") != std::string::npos &&
+            discoveryResponse.body.decodeUtf8().find(R"("resultType":"complete")") != std::string::npos,
+            "modern discovery omitted the supported versions or result type");
+
+    const std::string listRuns =
+        R"({"jsonrpc":"2.0","id":36,"method":"tools/call","params":{"name":"dockpipe.run.list",)" + requestMetadata + "}}";
+    const auto modernRunList = sendMcp("POST", listRuns, modern, "tools/call", "=?base64?ZG9ja3BpcGUucnVuLmxpc3Q=?=");
+    require(modernRunList.status == 200 && modernRunList.body.decodeUtf8().find(R"("structuredContent":{"runs":[]})") != std::string::npos,
+            "a matching encoded tool header did not reach the REST service");
+
+    const auto mismatch = sendMcp("POST", listRuns, modern, "tools/call", "dockpipe.run.cancel");
+    require(mismatch.status == 400 && mismatch.body.decodeUtf8().find(R"("code":-32020)") != std::string::npos,
+            "a mismatched modern tool header was accepted");
+    const auto missing = sendMcp("POST",
+        R"({"jsonrpc":"2.0","id":37,"method":"ping","params":{}})", modern, "ping");
+    require(missing.status == 400 && missing.body.decodeUtf8().find(R"("code":-32602)") != std::string::npos,
+            "a request without modern metadata was accepted");
+    const auto unsupported = sendMcp("POST", discovery, "2027-01-01", "server/discover");
+    require(unsupported.status == 400 && unsupported.body.decodeUtf8().find(R"("code":-32022)") != std::string::npos,
+            "an unsupported protocol did not return the negotiation error");
+
 }
 
 } // namespace

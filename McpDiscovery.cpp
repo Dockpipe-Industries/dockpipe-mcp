@@ -1,6 +1,7 @@
 // Copyright DockPipe contributors. SPDX-License-Identifier: Apache-2.0
 #include "McpDiscovery.hpp"
 #include "CoreTools.hpp"
+#include "McpProtocol.hpp"
 
 #include <pipelang/json/DocumentWriter.hpp>
 
@@ -114,7 +115,7 @@ void writeTool(json::Reader& reader, json::DocumentWriter& writer, const Tool& t
 }
 
 pipeserve::HttpResponse page(json::Reader& reader, json::NodeHandle id, const std::vector<Tool>& tools, std::size_t offset,
-                             std::size_t count) {
+                             std::size_t count, bool modern) {
     json::DocumentValueWriter output(reader, replyLimit);
     auto& writer = output.writer();
     writer.beginObject();
@@ -124,6 +125,8 @@ pipeserve::HttpResponse page(json::Reader& reader, json::NodeHandle id, const st
     writer.borrowed(id);
     writer.name("result");
     writer.beginObject();
+    if (modern)
+        writeModernResultFields(writer);
     writer.name("tools");
     writer.beginArray();
     for (std::size_t index = offset; index < offset + count; ++index)
@@ -164,7 +167,7 @@ std::optional<pipeserve::HttpResponse> discoverTools(
         return std::nullopt;
     for (std::size_t count = std::min(pageSize, tools.size() - *offset);; count /= 2) {
         try {
-            return page(reader, id, tools, *offset, count);
+            return page(reader, id, tools, *offset, count, modernMcpRequest(request));
         } catch (const json::ReadFailure&) {
             if (count < 2)
                 return std::nullopt;

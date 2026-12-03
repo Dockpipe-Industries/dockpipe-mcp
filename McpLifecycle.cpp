@@ -1,10 +1,11 @@
 // Copyright DockPipe contributors. SPDX-License-Identifier: Apache-2.0
 #include "McpLifecycle.hpp"
 #include "McpDiscovery.hpp"
+#include "McpProtocol.hpp"
 
 #include <pipelang/json/DocumentWriter.hpp>
 
-#include <array>
+#include <algorithm>
 #include <string>
 #include <string_view>
 
@@ -14,9 +15,6 @@ namespace {
 namespace json = pipelang::json;
 using pipelang::model::ByteBuffer;
 constexpr std::string_view protocolVersion = "2025-11-25";
-constexpr std::array<std::string_view, 4> handshakeVersions{
-    protocolVersion, "2025-06-18", "2025-03-26", "2024-11-05",
-};
 constexpr std::int64_t requestLimit = 16 << 10;
 
 bool accepts(std::string_view choices, std::string_view mediaType) {
@@ -37,31 +35,21 @@ bool accepts(std::string_view choices, std::string_view mediaType) {
     return false;
 }
 
-std::optional<std::string> text(json::Reader& reader, json::NodeHandle object, std::string_view field) {
-    const auto value = reader.find(object, std::string(field));
-    if (!value || reader.kind(*value) != json::Kind::String)
-        return std::nullopt;
-    const auto bytes = reader.scalarSlice(*value, 0, reader.scalarLength(*value));
-    return std::string(bytes.begin(), bytes.end());
-}
-
 bool supportsHandshakeVersion(std::string_view version) {
-    for (const auto supported : handshakeVersions)
-        if (supported == version)
-            return true;
-    return false;
+    return version != modernProtocolVersion &&
+           std::ranges::find(supportedProtocolVersions, version) != supportedProtocolVersions.end();
 }
 
 std::optional<std::string> initializeVersion(json::Reader& reader, json::NodeHandle request) {
     const auto parameters = reader.find(request, "params");
     if (!parameters || reader.kind(*parameters) != json::Kind::Object)
         return std::nullopt;
-    const auto requestedProtocol = text(reader, *parameters, "protocolVersion");
+    const auto requestedProtocol = mcpText(reader, *parameters, "protocolVersion");
     const auto clientInfo = reader.find(*parameters, "clientInfo");
     const auto capabilities = reader.find(*parameters, "capabilities");
     if (!requestedProtocol || requestedProtocol->empty() ||
         !clientInfo || reader.kind(*clientInfo) != json::Kind::Object ||
-        !text(reader, *clientInfo, "name") || !text(reader, *clientInfo, "version") ||
+        !mcpText(reader, *clientInfo, "name") || !mcpText(reader, *clientInfo, "version") ||
         !capabilities || reader.kind(*capabilities) != json::Kind::Object)
         return std::nullopt;
     if (supportsHandshakeVersion(*requestedProtocol))
@@ -73,7 +61,7 @@ bool requestId(json::Reader& reader, const std::optional<json::NodeHandle>& id) 
     return id && (reader.kind(*id) == json::Kind::String || reader.kind(*id) == json::Kind::Number);
 }
 
-pipeserve::HttpResponse reply(json::Reader& reader, json::NodeHandle id, std::string_view version = {}) {
+pipeserve::HttpResponse reply(json::Reader& reader, json::NodeHandle id, std::string_view version = {}, bool modern = false, bool discovery = false) {
     json::DocumentValueWriter output(reader, 1024);
     auto& writer = output.writer();
     writer.beginObject();
@@ -83,22 +71,32 @@ pipeserve::HttpResponse reply(json::Reader& reader, json::NodeHandle id, std::st
     writer.borrowed(id);
     writer.name("result");
     writer.beginObject();
-    if (!version.empty()) {
-        writer.name("protocolVersion");
-        writer.text(version);
+    if (modern)
+        writeModernResultFields(writer);
+    if (discovery) {
+        writer.name("supportedVersions");
+        writeSupportedVersions(writer);
+    }
+    if (!version.empty() || discovery) {
+        if (!version.empty()) {
+            writer.name("protocolVersion");
+            writer.text(version);
+        }
         writer.name("capabilities");
         writer.beginObject();
         writer.name("tools");
         writer.beginObject();
         writer.endObject();
         writer.endObject();
-        writer.name("serverInfo");
-        writer.beginObject();
-        writer.name("name");
-        writer.text("dockpipe");
-        writer.name("version");
-        writer.text("1");
-        writer.endObject();
+        if (!modern) {
+            writer.name("serverInfo");
+            writer.beginObject();
+            writer.name("name");
+            writer.text("dockpipe");
+            writer.name("version");
+            writer.text("1");
+            writer.endObject();
+        }
     }
     writer.endObject();
     writer.endObject();
@@ -118,7 +116,7 @@ bool acceptsMcpPost(const pipeserve::HttpRequest& request) {
 
 bool supportedMcpRequestVersion(const pipeserve::HttpRequest& request) {
     const auto version = request.headers.tryGet("mcp-protocol-version");
-    return !version.has_value() || supportsHandshakeVersion(version.value());
+    return !version.has_value() || modernMcpRequest(request) || supportsHandshakeVersion(version.value());
 }
 
 std::optional<pipeserve::HttpResponse> handleMcpLifecycle(
@@ -126,17 +124,24 @@ std::optional<pipeserve::HttpResponse> handleMcpLifecycle(
     if (!acceptsMcpPost(request) || request.headers.containsKey("mcp-session-id"))
         return std::nullopt;
 
+    json::Reader reader;
     try {
-        json::Reader reader;
-        const auto document = reader.begin({requestLimit, 2048, 16, requestLimit, 4096, 1 << 20});
+        const auto document = reader.begin({requestLimit, 8192, 32, requestLimit, requestLimit, 1 << 21});
         reader.append(document, request.body.values());
         const auto message = reader.complete(document);
-        if (reader.kind(message) != json::Kind::Object || text(reader, message, "jsonrpc") != "2.0")
-            return std::nullopt;
+        if (reader.kind(message) != json::Kind::Object || mcpText(reader, message, "jsonrpc") != "2.0")
+            return mcpRpcError(reader, {}, 400, -32600, "Invalid Request");
 
-        const auto method = text(reader, message, "method");
+        const auto method = mcpText(reader, message, "method");
         const auto id = reader.find(message, "id");
-        if (method == "initialize" && requestId(reader, id)) {
+        if (!method)
+            return mcpRpcError(reader, id, 400, -32600, "Invalid Request");
+        if (auto error = validateProtocolMetadata(request, reader, message, id, *method))
+            return error;
+        const bool modern = modernMcpRequest(request);
+        if (modern && method == "server/discover" && requestId(reader, id))
+            return reply(reader, *id, {}, true, true);
+        if (!modern && method == "initialize" && requestId(reader, id)) {
             const auto version = initializeVersion(reader, message);
             if (version)
                 return reply(reader, *id, *version);
@@ -147,48 +152,21 @@ std::optional<pipeserve::HttpResponse> handleMcpLifecycle(
         if (method == "notifications/initialized" && !id)
             return pipeserve::HttpResponse{202, "application/json", ByteBuffer{}};
         if (method == "ping" && requestId(reader, id))
-            return reply(reader, *id);
+            return reply(reader, *id, {}, modern);
         if (method == "tools/list" && requestId(reader, id)) {
             const auto parameters = reader.find(message, "params");
             if (parameters && reader.kind(*parameters) != json::Kind::Object)
                 return std::nullopt;
-            auto cursor = parameters ? text(reader, *parameters, "cursor") : std::nullopt;
+            auto cursor = parameters ? mcpText(reader, *parameters, "cursor") : std::nullopt;
             if (parameters && !cursor && reader.find(*parameters, "cursor"))
                 return std::nullopt;
             return discoverTools(request, role, dispatch, reader, *id, cursor.value_or(""));
         }
     } catch (const json::ReadFailure&) {
-        return std::nullopt;
+        return mcpRpcError(reader, {}, 400, -32700, "Parse error");
     }
     return std::nullopt;
 }
-
-namespace {
-
-pipeserve::HttpResponse rpcError(json::Reader& reader, const std::optional<json::NodeHandle>& id,
-                                 int status, int code, std::string_view message) {
-    json::DocumentValueWriter output(reader, 1024);
-    auto& writer = output.writer();
-    writer.beginObject();
-    writer.name("jsonrpc");
-    writer.text("2.0");
-    writer.name("id");
-    if (requestId(reader, id))
-        writer.borrowed(*id);
-    else
-        writer.nullValue();
-    writer.name("error");
-    writer.beginObject();
-    writer.name("code");
-    writer.integer(code);
-    writer.name("message");
-    writer.text(message);
-    writer.endObject();
-    writer.endObject();
-    return pipeserve::HttpResponse{status, "application/json", ByteBuffer(output.finish())};
-}
-
-} // namespace
 
 pipeserve::HttpResponse rejectUnhandledMcpRequest(const pipeserve::HttpRequest& request) {
     if (request.method != "POST") {
@@ -198,28 +176,29 @@ pipeserve::HttpResponse rejectUnhandledMcpRequest(const pipeserve::HttpRequest& 
     }
     json::Reader reader;
     if (!supportedMcpRequestVersion(request))
-        return rpcError(reader, {}, 400, -32600, "Unsupported MCP protocol version");
+        return mcpRpcError(reader, {}, 400, -32600, "Unsupported MCP protocol version");
     if (!acceptsMcpPost(request))
-        return rpcError(reader, {}, 400, -32600, "Expected an MCP Streamable HTTP JSON POST");
+        return mcpRpcError(reader, {}, 400, -32600, "Expected an MCP Streamable HTTP JSON POST");
     if (request.headers.containsKey("mcp-session-id"))
-        return rpcError(reader, {}, 404, -32600, "MCP session not found");
+        return mcpRpcError(reader, {}, 404, -32600, "MCP session not found");
     try {
         const auto document = reader.begin({requestLimit, 2048, 16, requestLimit, 4096, 1 << 20});
         reader.append(document, request.body.values());
         const auto message = reader.complete(document);
-        if (reader.kind(message) != json::Kind::Object || text(reader, message, "jsonrpc") != "2.0")
-            return rpcError(reader, {}, 400, -32600, "Invalid Request");
+        if (reader.kind(message) != json::Kind::Object || mcpText(reader, message, "jsonrpc") != "2.0")
+            return mcpRpcError(reader, {}, 400, -32600, "Invalid Request");
         const auto id = reader.find(message, "id");
-        const auto method = text(reader, message, "method");
+        const auto method = mcpText(reader, message, "method");
         if (!method)
-            return rpcError(reader, id, 400, -32600, "Invalid Request");
+            return mcpRpcError(reader, id, 400, -32600, "Invalid Request");
         if (!id)
             return pipeserve::HttpResponse{202, "application/json", ByteBuffer{}};
-        if (*method == "tools/call" || *method == "tools/list" || *method == "initialize")
-            return rpcError(reader, id, 200, -32602, "Invalid params or unavailable tool");
-        return rpcError(reader, id, 200, -32601, "Method not found");
+        const bool modern = modernMcpRequest(request);
+        if (*method == "tools/call" || *method == "tools/list" || (!modern && *method == "initialize"))
+            return mcpRpcError(reader, id, modern ? 400 : 200, -32602, "Invalid params or unavailable tool");
+        return mcpRpcError(reader, id, modern ? 404 : 200, -32601, "Method not found");
     } catch (const json::ReadFailure&) {
-        return rpcError(reader, {}, 400, -32700, "Parse error");
+        return mcpRpcError(reader, {}, 400, -32700, "Parse error");
     }
 }
 

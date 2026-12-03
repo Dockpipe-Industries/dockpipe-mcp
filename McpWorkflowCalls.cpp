@@ -2,6 +2,7 @@
 #include "McpWorkflowCalls.hpp"
 #include "McpArguments.hpp"
 #include "McpLifecycle.hpp"
+#include "McpProtocol.hpp"
 
 #include <pipelang/json/DocumentWriter.hpp>
 #include <pipelang/json/ReaderAdapter.hpp>
@@ -37,7 +38,7 @@ std::string scalarString(json::Reader& reader, json::NodeHandle value) {
 
 pipeserve::HttpResponse writeEnvelope(json::Reader& reader, const McpWorkflowCall& call,
                                      std::string_view text, std::optional<json::NodeHandle> result,
-                                     std::string_view image = {}) {
+                                     bool modern, std::string_view image = {}) {
     json::DocumentValueWriter output(reader, responseLimit);
     auto& writer = output.writer();
     writer.beginObject();
@@ -50,6 +51,8 @@ pipeserve::HttpResponse writeEnvelope(json::Reader& reader, const McpWorkflowCal
         writer.text(call.textId);
     writer.name("result");
     writer.beginObject();
+    if (modern)
+        writeModernResultFields(writer);
     writer.name("content");
     writer.beginArray();
     if (!image.empty()) {
@@ -89,7 +92,7 @@ pipeserve::HttpResponse writeEnvelope(json::Reader& reader, const McpWorkflowCal
 }
 
 pipeserve::HttpResponse writeImageReply(json::Reader& reader, const McpWorkflowCall& call,
-                                           json::NodeHandle result, std::string_view field) {
+                                           json::NodeHandle result, std::string_view field, bool modern) {
     json::DocumentValueWriter metadata(reader, responseLimit);
     auto& writer = metadata.writer();
     std::string image;
@@ -104,18 +107,18 @@ pipeserve::HttpResponse writeImageReply(json::Reader& reader, const McpWorkflowC
         } else if (reader.kind(entry) == json::Kind::String) {
             image = scalarString(reader, entry);
         } else if (reader.kind(entry) != json::Kind::Null) {
-            return writeEnvelope(reader, call, "DockPipe returned invalid image data", std::nullopt);
+            return writeEnvelope(reader, call, "DockPipe returned invalid image data", std::nullopt, modern);
         }
     }
     writer.endObject();
     const auto encoded = metadata.finish();
     const auto document = reader.begin({responseLimit, 2048, 16, responseLimit, 4096, 1 << 20});
     reader.append(document, encoded);
-    return writeEnvelope(reader, call, std::string(encoded.begin(), encoded.end()), reader.complete(document), image);
+    return writeEnvelope(reader, call, std::string(encoded.begin(), encoded.end()), reader.complete(document), modern, image);
 }
 
 std::optional<pipeserve::HttpResponse> writeReply(const McpWorkflowCall& call, const pipeserve::HttpResponse& reply,
-                                                  std::string_view imageField) {
+                                                  std::string_view imageField, bool modern) {
     if (reply.contentType != "application/json" || reply.body.length() > responseLimit)
         return std::nullopt;
     try {
@@ -133,7 +136,7 @@ std::optional<pipeserve::HttpResponse> writeReply(const McpWorkflowCall& call, c
             const auto failure = reader.find(result, "error");
             if (reader.count(result) != 1 || !failure || reader.kind(*failure) != json::Kind::String)
                 return std::nullopt;
-            return writeEnvelope(reader, call, scalarString(reader, *failure), std::nullopt);
+            return writeEnvelope(reader, call, scalarString(reader, *failure), std::nullopt, modern);
         }
 
         const bool artifactList = call.capability == "dockpipe.run.artifacts.list";
@@ -173,11 +176,11 @@ std::optional<pipeserve::HttpResponse> writeReply(const McpWorkflowCall& call, c
                 return std::nullopt;
         }
         if (!imageField.empty() && reader.kind(result) == json::Kind::Object)
-            return writeImageReply(reader, call, result, imageField);
+            return writeImageReply(reader, call, result, imageField, modern);
         std::string text = reply.body.decodeUtf8();
         if (!text.empty() && text.back() == '\n')
             text.pop_back();
-        return writeEnvelope(reader, call, text, result);
+        return writeEnvelope(reader, call, text, result, modern);
     } catch (const json::ReadFailure&) {
         return std::nullopt;
     }
@@ -411,7 +414,7 @@ std::optional<pipeserve::HttpResponse> tryMcpWorkflowCall(
         ? std::optional<WorkflowMutation>(call.payload) : std::nullopt;
     const auto result = dispatch(route, role, payload, rest);
     if (result.is_success()) {
-        auto reply = writeReply(call, result.value(), imageField);
+        auto reply = writeReply(call, result.value(), imageField, modernMcpRequest(request));
         if (reply)
             return reply;
     }
@@ -421,7 +424,7 @@ std::optional<pipeserve::HttpResponse> tryMcpWorkflowCall(
     // The backend might have committed a mutation before the
     // reply became unavailable. Give the caller an error without replaying it.
     json::Reader reader;
-    return writeEnvelope(reader, call, "workflow REST service is unavailable", std::nullopt);
+    return writeEnvelope(reader, call, "workflow REST service is unavailable", std::nullopt, modernMcpRequest(request));
 }
 
 } // namespace dockpipe::mcp_http

@@ -64,6 +64,18 @@ jobs:
           ref: 2cd0de087bd585ad0cdd62b09f3cb4f0c0ecdd06
           path: .ci-pipeserve
           persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: matrix.runner == 'ubuntu-24.04'
+        with:
+          repository: Dockpipe-Industries/dockpipe
+          ref: 4bcd3ff9ec519b1a024633a41d41babbd6c8ce47
+          path: .ci-dockpipe
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        if: matrix.runner == 'ubuntu-24.04'
+        with:
+          go-version: '1.26.11'
+          cache-dependency-path: .ci-dockpipe/go.sum
       - name: Prepare the native toolchain
         run: |
           sudo apt-get update
@@ -81,6 +93,14 @@ jobs:
           "$DOCKPIPE_BIN" --workflow-file workflows/build/config.yml
           "$DOCKPIPE_BIN" --workflow-file workflows/test/config.yml
           "$DOCKPIPE_BIN" --workflow-file workflows/package/config.yml
+      - name: Build the pinned REST-only DockPipe backend
+        if: matrix.runner == 'ubuntu-24.04'
+        timeout-minutes: 15
+        run: '"$DOCKPIPE_BIN" --workflow-file workflows/acceptance/bootstrap/config.yml'
+      - name: Verify standalone MCP against the separate runtime
+        if: matrix.runner == 'ubuntu-24.04'
+        timeout-minutes: 5
+        run: '"$DOCKPIPE_BIN" --workflow-file workflows/acceptance/config.yml'
 
   quality:
     name: DockPipe MCP quality gate

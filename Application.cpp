@@ -55,9 +55,9 @@ std::string allowedMethods(Router& router, const std::string& target) {
 
 } // namespace
 
-Application::Application(std::string authority, BearerCredentials credentials, Dispatch dispatch, McpBackend backend)
+Application::Application(std::string authority, BearerCredentials credentials, Dispatch dispatch)
     : authority_(std::move(authority)), origin_("https://" + authority_),
-      credentials_(std::move(credentials)), dispatch_(std::move(dispatch)), backend_(backend) {
+      credentials_(std::move(credentials)), dispatch_(std::move(dispatch)) {
     if (authority_.empty())
         throw std::invalid_argument("DockPipe HTTPS authority is required");
     if (!dispatch_)
@@ -110,8 +110,7 @@ pipelang::model::Result<pipeserve::HttpResponse> Application::Handle(pipeserve::
         auto lookup = tryMcpWorkflowCall(request, role, dispatch_);
         if (lookup.has_value())
             return Response::Success(std::move(*lookup));
-        if (backend_ == McpBackend::RestOnly)
-            return Response::Success(rejectUnhandledMcpRequest(request));
+        return Response::Success(rejectUnhandledMcpRequest(request));
     }
     return dispatch_(route, role, decoded, request);
 }
