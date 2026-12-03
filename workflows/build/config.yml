@@ -1,0 +1,8 @@
+name: dockpipe-mcp-build
+description: Build the standalone MCP host from pinned SDK inputs.
+docker_preflight: false
+steps:
+  - id: build
+    kind: host
+    cwd: repo
+    cmd: cmake -DDOCKPIPE_MCP_OPERATION=build -P workflows/build/assets/scripts/dispatch.cmake

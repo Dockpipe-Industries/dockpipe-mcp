@@ -1,0 +1,7 @@
+/.agents/
+/.dockpipe/
+/.ci-*/
+/bin/
+/build/
+/dist/
+/CMakeUserPresets.json

@@ -1,0 +1,8 @@
+name: dockpipe-mcp-test
+description: Verify the native MCP and REST route contract.
+docker_preflight: false
+steps:
+  - id: test
+    kind: host
+    cwd: repo
+    cmd: cmake -DDOCKPIPE_MCP_OPERATION=test -P workflows/build/assets/scripts/dispatch.cmake

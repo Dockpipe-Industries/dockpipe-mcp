@@ -1,0 +1,8 @@
+name: dockpipe-mcp-ci-scope
+description: Select native tests using the tracked content checksum.
+docker_preflight: false
+steps:
+  - id: select
+    kind: host
+    cwd: repo
+    cmd: sh workflows/ci/scope/assets/scripts/select.sh

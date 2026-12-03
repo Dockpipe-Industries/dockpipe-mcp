@@ -1,0 +1,101 @@
+name: DockPipe MCP quality
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [dev, staging, master]
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mcp-quality-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  scope:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    outputs:
+      full: ${{ steps.select.outputs.full }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install checksum-pinned DockPipe
+        run: cmake -DOUTPUT_DIRECTORY="$RUNNER_TEMP/dockpipe" -P tooling/bootstrap-dockpipe.cmake
+      - name: Check repository and select qualification
+        id: select
+        env:
+          MCP_CI_EVENT: ${{ github.event_name }}
+          MCP_CI_BASE_BRANCH: ${{ github.base_ref }}
+          MCP_CI_HEAD_BRANCH: ${{ github.head_ref }}
+          MCP_CI_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          MCP_CI_BASE_COMMIT: ${{ github.event.pull_request.base.sha }}
+        run: |
+          "$DOCKPIPE_BIN" --workflow-file workflows/check/config.yml
+          "$DOCKPIPE_BIN" --workflow-file workflows/ci/scope/config.yml
+
+  native:
+    needs: scope
+    if: needs.scope.outputs.full == 'true'
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    timeout-minutes: 85
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: Dockpipe-Industries/pipelang
+          ref: 186b2d9ea37767d1b1b10d7afa29631f171417e3
+          path: .ci-pipelang
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: Dockpipe-Industries/pipeserve
+          ref: 2cd0de087bd585ad0cdd62b09f3cb4f0c0ecdd06
+          path: .ci-pipeserve
+          persist-credentials: false
+      - name: Prepare the native toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends cmake curl g++ libcurl4-openssl-dev libssl-dev openssl ripgrep strace
+          sudo loginctl enable-linger "$(id -un)"
+          sudo systemctl start "user@$(id -u).service"
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
+          echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus" >> "$GITHUB_ENV"
+      - name: Install checksum-pinned DockPipe
+        run: cmake -DOUTPUT_DIRECTORY="$RUNNER_TEMP/dockpipe" -P tooling/bootstrap-dockpipe.cmake
+      - name: Build, test, and package through DockPipe
+        run: |
+          "$DOCKPIPE_BIN" --workflow-file workflows/ci/dependencies/config.yml
+          "$DOCKPIPE_BIN" --workflow-file workflows/build/config.yml
+          "$DOCKPIPE_BIN" --workflow-file workflows/test/config.yml
+          "$DOCKPIPE_BIN" --workflow-file workflows/package/config.yml
+
+  quality:
+    name: DockPipe MCP quality gate
+    if: always()
+    needs: [scope, native]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require the selected qualification
+        env:
+          SCOPE: ${{ needs.scope.result }}
+          FULL: ${{ needs.scope.outputs.full }}
+          NATIVE: ${{ needs.native.result }}
+        run: |
+          test "$SCOPE" = success
+          case "$FULL:$NATIVE" in
+            true:success|false:skipped) ;;
+            *) exit 1 ;;
+          esac

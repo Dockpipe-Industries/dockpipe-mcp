@@ -1,0 +1,8 @@
+name: dockpipe-mcp-package
+description: Package the qualified standalone MCP host.
+docker_preflight: false
+steps:
+  - id: package
+    kind: host
+    cwd: repo
+    cmd: cmake -DDOCKPIPE_MCP_OPERATION=package -P workflows/build/assets/scripts/dispatch.cmake

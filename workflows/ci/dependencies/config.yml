@@ -1,0 +1,8 @@
+name: dockpipe-mcp-ci-dependencies
+description: Build the pinned native CI dependencies.
+docker_preflight: false
+steps:
+  - id: install
+    kind: host
+    cwd: repo
+    cmd: sh workflows/ci/dependencies/assets/scripts/install.sh

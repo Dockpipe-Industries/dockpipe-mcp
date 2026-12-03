@@ -1,0 +1,8 @@
+name: dockpipe-mcp-check
+description: Check the repository workflow and contract inputs.
+docker_preflight: false
+steps:
+  - id: check
+    kind: host
+    cwd: repo
+    cmd: cmake -DDOCKPIPE_MCP_OPERATION=check -P workflows/build/assets/scripts/dispatch.cmake
