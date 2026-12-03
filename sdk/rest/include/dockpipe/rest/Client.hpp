@@ -33,6 +33,7 @@ struct Transfer {
 
 class Client {
 public:
+    // Construct the first client during single-threaded process startup.
     Client(std::uint16_t loopbackPort, std::string bearerToken);
 
     Transfer Call(std::string_view method, std::string_view resource, std::span<const std::uint8_t> body,

@@ -65,6 +65,7 @@ int main(int argc, char** argv) {
         auto credentials = dockpipe::mcp_http::BearerCredentials(caller, operatorToken);
         const auto port = parsePort(argv[5], "the DockPipe backend");
 
+        auto dispatch = dockpipe::mcp_http::LoopbackDispatch(port, caller, operatorToken);
         pipeserve::TlsConfiguration configuration;
         configuration.port = listenerPort;
         configuration.certificateFile = argv[1];
@@ -74,7 +75,7 @@ int main(int argc, char** argv) {
         const auto authority = configuration.address + ":" + std::to_string(transport->port());
 
         const auto application = std::make_shared<dockpipe::mcp_http::Application>(
-            authority, std::move(credentials), dockpipe::mcp_http::LoopbackDispatch(port, caller, operatorToken));
+            authority, std::move(credentials), std::move(dispatch));
         auto allowed = pipelang::model::List<std::string>::Empty();
         allowed.add(fingerprint);
         pipeserve::Server server(transport, application, allowed);

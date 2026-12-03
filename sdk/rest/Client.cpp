@@ -15,14 +15,11 @@ namespace {
 class CurlRuntime {
 public:
     CurlRuntime() {
+        const auto* version = curl_version_info(CURLVERSION_NOW);
+        if (!version || (version->features & CURL_VERSION_THREADSAFE) == 0)
+            throw std::runtime_error("the DockPipe REST client requires thread-safe libcurl");
         if (curl_global_init(CURL_GLOBAL_DEFAULT) != CURLE_OK)
             throw std::runtime_error("could not initialize the DockPipe REST client");
-
-        const auto* version = curl_version_info(CURLVERSION_NOW);
-        if (!version || (version->features & CURL_VERSION_THREADSAFE) == 0) {
-            curl_global_cleanup();
-            throw std::runtime_error("the DockPipe REST client requires thread-safe libcurl");
-        }
     }
 
     ~CurlRuntime() {
