@@ -806,25 +806,6 @@
     "outputSchema": {
       "type": "object",
       "properties": {
-        "dependency_inventory": {
-          "type": [
-            "null",
-            "object"
-          ],
-          "properties": {
-            "id": {
-              "type": "string"
-            },
-            "version": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "id",
-            "version"
-          ],
-          "additionalProperties": false
-        },
         "kind": {
           "type": "string"
         },
