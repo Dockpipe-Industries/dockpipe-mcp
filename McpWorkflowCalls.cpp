@@ -134,9 +134,22 @@ std::optional<pipeserve::HttpResponse> writeReply(const McpWorkflowCall& call, c
             if (reader.kind(result) != json::Kind::Object || reply.status < 400 || reply.status >= 600)
                 return std::nullopt;
             const auto failure = reader.find(result, "error");
-            if (reader.count(result) != 1 || !failure || reader.kind(*failure) != json::Kind::String)
+            const auto runId = reader.find(result, "run_id");
+            if (!failure || reader.kind(*failure) != json::Kind::String ||
+                reader.count(result) != (runId ? 2 : 1))
                 return std::nullopt;
-            return writeEnvelope(reader, call, scalarString(reader, *failure), std::nullopt, modern);
+            auto message = scalarString(reader, *failure);
+            if (runId) {
+                if (reader.kind(*runId) != json::Kind::String)
+                    return std::nullopt;
+                const auto identity = scalarString(reader, *runId);
+                if (identity.empty() || identity.size() > 128)
+                    return std::nullopt;
+                const auto recover = "run ID " + identity;
+                if (!message.ends_with(recover))
+                    message += " (" + recover + ")";
+            }
+            return writeEnvelope(reader, call, message, std::nullopt, modern);
         }
 
         const bool artifactList = call.capability == "dockpipe.run.artifacts.list";

@@ -4,7 +4,7 @@ project(DockpipeRest VERSION 1.0.0 LANGUAGES CXX)
 include(CMakePackageConfigHelpers)
 include(CTest)
 include(GNUInstallDirs)
-find_package(CURL REQUIRED)
+find_package(CURL 7.84 REQUIRED)
 
 add_library(dockpipe_rest_v1 STATIC Client.cpp)
 add_library(Dockpipe::RestV1 ALIAS dockpipe_rest_v1)

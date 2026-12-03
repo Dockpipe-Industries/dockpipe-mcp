@@ -195,6 +195,11 @@ void serveRoute() {
                         return Result<HttpResponse>::Success(HttpResponse{
                             404, "application/json", ByteBuffer::FromUtf8("{\"error\":\"run not found\"}\n"),
                         });
+                    if (route.resource == "unconfirmed")
+                        return Result<HttpResponse>::Success(HttpResponse{
+                            503, "application/json",
+                            ByteBuffer::FromUtf8(R"({"error":"completion unconfirmed","run_id":"unconfirmed"})"),
+                        });
                     require(route.resource == "existing-run", "run lookup changed the supplied run ID");
                     return Result<HttpResponse>::Success(HttpResponse{
                         200, "application/json", ByteBuffer::FromUtf8("{\"id\":\"existing-run\",\"status\":\"succeeded\"}\n"),
@@ -460,6 +465,14 @@ void serveRoute() {
     require(missingResponse.find("\"id\":\"lookup\"") != std::string::npos &&
             missingResponse.find("\"isError\":true") != std::string::npos &&
             missingResponse.find("run not found") != std::string::npos, "native missing run changed the tool error");
+
+    require(request("POST", "/mcp", caller, "", "fixture",
+                    R"({"jsonrpc":"2.0","id":"recover","method":"tools/call","params":{"name":"dockpipe.run.get","arguments":{"run_id":"unconfirmed"}}})",
+                    protocolHeaders) == 200, "unconfirmed completion did not return an MCP tool error");
+    const auto unconfirmedResponse = transport->output.decodeUtf8();
+    require(unconfirmedResponse.find(R"("isError":true)") != std::string::npos &&
+            unconfirmedResponse.find("run ID unconfirmed") != std::string::npos,
+            "the MCP tool error lost the resumable run ID");
 
     require(request("POST", "/mcp", caller, "", "fixture",
                     R"({"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"dockpipe.workflow.run","arguments":{"revision_id":"rev","target":"local","approval_id":"approval","idempotency_key":"native-key"}}})",

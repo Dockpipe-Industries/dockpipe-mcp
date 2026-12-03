@@ -68,7 +68,7 @@ jobs:
         if: matrix.runner == 'ubuntu-24.04'
         with:
           repository: Dockpipe-Industries/dockpipe
-          ref: 1703d92ef9eeafb5e44497394da8023869ce77d0
+          ref: 5e297f8d051f938a60e7726589568610e8998d9e
           path: .ci-dockpipe
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
