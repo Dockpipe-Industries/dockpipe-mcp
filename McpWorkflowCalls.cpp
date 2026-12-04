@@ -1,6 +1,8 @@
 // Copyright DockPipe contributors. SPDX-License-Identifier: Apache-2.0
 #include "McpWorkflowCalls.hpp"
 #include "McpArguments.hpp"
+#include "McpLifecycle.hpp"
+#include "McpProtocol.hpp"
 
 #include <pipelang/json/DocumentWriter.hpp>
 #include <pipelang/json/ReaderAdapter.hpp>
@@ -22,19 +24,10 @@ using pipelang::model::ByteBuffer;
 
 constexpr std::int64_t responseLimit = 64 << 10;
 
-bool standardStreamablePost(const pipeserve::HttpRequest& request) {
-    const auto content = request.headers.tryGet("content-type");
-    const auto accept = request.headers.tryGet("accept");
-    const auto version = request.headers.tryGet("mcp-protocol-version");
-    return request.method == "POST" && content.has_value() && content.value() == "application/json" &&
-           accept.has_value() && accept.value() == "application/json, text/event-stream" &&
-           version.has_value() && version.value() == "2025-11-25" &&
-           !request.headers.containsKey("mcp-session-id");
-}
-
 bool mutation(const McpWorkflowCall& call) {
-    return call.operation == Operation::StartRun || call.operation == Operation::CancelRun ||
-           call.operation == Operation::ValidateWorkflow || call.operation == Operation::PrepareCommand ||
+    return call.operation == Operation::StartRun || call.operation == Operation::StartEnvironmentApply ||
+           call.operation == Operation::CancelRun || call.operation == Operation::ValidateWorkflow ||
+           call.operation == Operation::PrepareCommand || call.operation == Operation::EditDocument ||
            call.capability == "dockpipe.run.monitor.cancel" || call.registryCapability;
 }
 
@@ -44,7 +37,8 @@ std::string scalarString(json::Reader& reader, json::NodeHandle value) {
 }
 
 pipeserve::HttpResponse writeEnvelope(json::Reader& reader, const McpWorkflowCall& call,
-                                     std::string_view text, std::optional<json::NodeHandle> result) {
+                                     std::string_view text, std::optional<json::NodeHandle> result,
+                                     bool modern, std::string_view image = {}) {
     json::DocumentValueWriter output(reader, responseLimit);
     auto& writer = output.writer();
     writer.beginObject();
@@ -57,8 +51,20 @@ pipeserve::HttpResponse writeEnvelope(json::Reader& reader, const McpWorkflowCal
         writer.text(call.textId);
     writer.name("result");
     writer.beginObject();
+    if (modern)
+        writeModernResultFields(writer);
     writer.name("content");
     writer.beginArray();
+    if (!image.empty()) {
+        writer.beginObject();
+        writer.name("type");
+        writer.text("image");
+        writer.name("mimeType");
+        writer.text("image/png");
+        writer.name("data");
+        writer.text(image);
+        writer.endObject();
+    }
     writer.beginObject();
     writer.name("type");
     writer.text("text");
@@ -85,7 +91,34 @@ pipeserve::HttpResponse writeEnvelope(json::Reader& reader, const McpWorkflowCal
     return pipeserve::HttpResponse{200, "application/json", ByteBuffer(output.finish())};
 }
 
-std::optional<pipeserve::HttpResponse> writeReply(const McpWorkflowCall& call, const pipeserve::HttpResponse& reply) {
+pipeserve::HttpResponse writeImageReply(json::Reader& reader, const McpWorkflowCall& call,
+                                           json::NodeHandle result, std::string_view field, bool modern) {
+    json::DocumentValueWriter metadata(reader, responseLimit);
+    auto& writer = metadata.writer();
+    std::string image;
+    writer.beginObject();
+    for (std::int64_t index = 0; index < reader.count(result); ++index) {
+        const auto entry = reader.at(result, index);
+        const auto name = reader.nameSlice(entry, 0, reader.nameLength(entry));
+        const std::string key(name.begin(), name.end());
+        if (key != field) {
+            writer.name(key);
+            writer.borrowed(entry);
+        } else if (reader.kind(entry) == json::Kind::String) {
+            image = scalarString(reader, entry);
+        } else if (reader.kind(entry) != json::Kind::Null) {
+            return writeEnvelope(reader, call, "DockPipe returned invalid image data", std::nullopt, modern);
+        }
+    }
+    writer.endObject();
+    const auto encoded = metadata.finish();
+    const auto document = reader.begin({responseLimit, 2048, 16, responseLimit, 4096, 1 << 20});
+    reader.append(document, encoded);
+    return writeEnvelope(reader, call, std::string(encoded.begin(), encoded.end()), reader.complete(document), modern, image);
+}
+
+std::optional<pipeserve::HttpResponse> writeReply(const McpWorkflowCall& call, const pipeserve::HttpResponse& reply,
+                                                  std::string_view imageField, bool modern) {
     if (reply.contentType != "application/json" || reply.body.length() > responseLimit)
         return std::nullopt;
     try {
@@ -94,14 +127,29 @@ std::optional<pipeserve::HttpResponse> writeReply(const McpWorkflowCall& call, c
         const auto document = reader.begin(limits);
         reader.append(document, reply.body.values());
         const auto result = reader.complete(document);
-        const int successStatus = call.operation == Operation::StartRun || call.operation == Operation::CancelRun ? 202 : 200;
+        const bool accepted = call.operation == Operation::StartRun || call.operation == Operation::StartEnvironmentApply ||
+                              call.operation == Operation::CancelRun;
+        const int successStatus = accepted ? 202 : 200;
         if (reply.status != successStatus) {
             if (reader.kind(result) != json::Kind::Object || reply.status < 400 || reply.status >= 600)
                 return std::nullopt;
             const auto failure = reader.find(result, "error");
-            if (reader.count(result) != 1 || !failure || reader.kind(*failure) != json::Kind::String)
+            const auto runId = reader.find(result, "run_id");
+            if (!failure || reader.kind(*failure) != json::Kind::String ||
+                reader.count(result) != (runId ? 2 : 1))
                 return std::nullopt;
-            return writeEnvelope(reader, call, scalarString(reader, *failure), std::nullopt);
+            auto message = scalarString(reader, *failure);
+            if (runId) {
+                if (reader.kind(*runId) != json::Kind::String)
+                    return std::nullopt;
+                const auto identity = scalarString(reader, *runId);
+                if (identity.empty() || identity.size() > 128)
+                    return std::nullopt;
+                const auto recover = "run ID " + identity;
+                if (!message.ends_with(recover))
+                    message += " (" + recover + ")";
+            }
+            return writeEnvelope(reader, call, message, std::nullopt, modern);
         }
 
         const bool artifactList = call.capability == "dockpipe.run.artifacts.list";
@@ -117,12 +165,17 @@ std::optional<pipeserve::HttpResponse> writeReply(const McpWorkflowCall& call, c
             listField = "sections";
         if (listField) {
             const auto entries = reader.find(result, listField);
-            if (!entries || reader.kind(*entries) != json::Kind::Array)
+            if (!entries)
                 return std::nullopt;
-        } else if (!artifactList && !call.registryCapability) {
+
+            const auto kind = reader.kind(*entries);
+            const bool emptyRunInventory = call.operation == Operation::ListRuns && kind == json::Kind::Null;
+            if (kind != json::Kind::Array && !emptyRunInventory)
+                return std::nullopt;
+        } else if (!artifactList && !call.registryCapability && call.operation != Operation::EditDocument) {
             const char* identityField = "id";
             std::string_view identity = call.resource;
-            if (call.operation == Operation::StartRun) {
+            if (call.operation == Operation::StartRun || call.operation == Operation::StartEnvironmentApply) {
                 identityField = "revision_id";
                 identity = call.payload.revisionId;
             } else if (call.operation == Operation::ReadRunEvents) {
@@ -140,12 +193,12 @@ std::optional<pipeserve::HttpResponse> writeReply(const McpWorkflowCall& call, c
             if (!returned || reader.kind(*returned) != json::Kind::String || scalarString(reader, *returned) != identity)
                 return std::nullopt;
         }
-        if (call.browserViewport && (reader.kind(result) != json::Kind::Object || reader.find(result, "image")))
-            return std::nullopt;
+        if (!imageField.empty() && reader.kind(result) == json::Kind::Object)
+            return writeImageReply(reader, call, result, imageField, modern);
         std::string text = reply.body.decodeUtf8();
         if (!text.empty() && text.back() == '\n')
             text.pop_back();
-        return writeEnvelope(reader, call, text, result);
+        return writeEnvelope(reader, call, text, result, modern);
     } catch (const json::ReadFailure&) {
         return std::nullopt;
     }
@@ -205,22 +258,22 @@ bool commandToolsEnabled(const pipeserve::HttpRequest& incoming, BearerRole role
     support.method = "HEAD";
     support.path = "/api/v1/cli/commands";
     support.peerFingerprint = incoming.peerFingerprint;
-    const Route route{Operation::ListCommands, Audience::Caller, "", ""};
+    const Route route{Operation::ListCommands, "", ""};
     const auto enabled = dispatch(route, role, std::nullopt, support);
     return enabled.is_success() && enabled.value().status == 200;
 }
 
-bool usesStructuredCapability(const McpWorkflowCall& call, const pipeserve::HttpRequest& incoming,
-                              BearerRole role, const Dispatch& dispatch) {
+std::optional<std::string> capabilityImageField(const McpWorkflowCall& call, const pipeserve::HttpRequest& incoming,
+                                                 BearerRole role, const Dispatch& dispatch) {
     pipeserve::HttpRequest metadata;
     metadata.method = "GET";
     metadata.path = "/api/v1/capabilities/" + call.capability;
     metadata.peerFingerprint = incoming.peerFingerprint;
     metadata.headers.add("accept", "application/json");
-    const Route route{Operation::ReadCapability, Audience::Caller, call.capability, ""};
+    const Route route{Operation::ReadCapability, call.capability, ""};
     const auto found = dispatch(route, role, std::nullopt, metadata);
     if (!found.is_success() || found.value().status != 200 || found.value().contentType != "application/json")
-        return false;
+        return std::nullopt;
     try {
         json::Reader reader;
         json::ReadLimits limits{responseLimit, 4096, 64, responseLimit, responseLimit, 1 << 20};
@@ -228,15 +281,18 @@ bool usesStructuredCapability(const McpWorkflowCall& call, const pipeserve::Http
         reader.append(document, found.value().body.values());
         const auto descriptor = reader.complete(document);
         if (reader.kind(descriptor) != json::Kind::Object)
-            return false;
-        const auto imageField = reader.find(descriptor, "mcp_image_field");
-        if (imageField && (!call.browserViewport || reader.kind(*imageField) != json::Kind::String ||
-                           scalarString(reader, *imageField) != "image"))
-            return false;
+            return std::nullopt;
+        const auto imageField = reader.find(descriptor, "output_image_field");
         const auto name = reader.find(descriptor, "name");
-        return name && reader.kind(*name) == json::Kind::String && scalarString(reader, *name) == call.capability;
+        if (!name || reader.kind(*name) != json::Kind::String || scalarString(reader, *name) != call.capability)
+            return std::nullopt;
+        if (!imageField)
+            return std::string{};
+        if (reader.kind(*imageField) != json::Kind::String)
+            return std::nullopt;
+        return scalarString(reader, *imageField);
     } catch (const json::ReadFailure&) {
-        return false;
+        return std::nullopt;
     }
 }
 
@@ -283,6 +339,14 @@ pipeserve::HttpRequest restRequest(const McpWorkflowCall& call, const pipeserve:
             rest.body = original ? *original : capabilityBody(call);
             rest.headers.add("content-type", "application/json");
             break;
+        case Operation::EditDocument:
+            rest.path = "/api/v1/workflow-documents";
+            rest.body = *original;
+            rest.headers.add("content-type", "application/json");
+            break;
+        case Operation::StartEnvironmentApply:
+            rest.path = "/api/v1/environment-applies";
+            [[fallthrough]];
         case Operation::StartRun:
             rest.body = startBody(call.payload);
             rest.headers.add("content-type", "application/json");
@@ -328,7 +392,7 @@ pipeserve::HttpRequest restRequest(const McpWorkflowCall& call, const pipeserve:
 
 std::optional<pipeserve::HttpResponse> tryMcpWorkflowCall(
     const pipeserve::HttpRequest& request, BearerRole role, const Dispatch& dispatch) {
-    if (!standardStreamablePost(request))
+    if (!acceptsMcpPost(request) || !supportedMcpRequestVersion(request) || request.headers.containsKey("mcp-session-id"))
         return std::nullopt;
     McpWorkflowCallDecoder decoder(std::make_shared<Reader>());
     const auto decoded = decoder.Decode(request.body, {});
@@ -339,25 +403,36 @@ std::optional<pipeserve::HttpResponse> tryMcpWorkflowCall(
     if (call.requiresCommandTools && !commandToolsEnabled(request, role, dispatch))
         return std::nullopt;
     std::optional<ByteBuffer> original;
-    if (call.registryCapability) {
-        original = originalMcpArguments(request.body);
-        if (!original || !usesStructuredCapability(call, request, role, dispatch))
+    if (call.registryCapability || call.operation == Operation::EditDocument) {
+        if (call.implicitArguments)
+            original = ByteBuffer::FromUtf8("{}");
+        else
+            original = originalMcpArguments(request.body);
+        if (!original)
             return std::nullopt;
+    }
+    std::string imageField;
+    if (call.registryCapability) {
+        auto contract = capabilityImageField(call, request, role, dispatch);
+        if (!contract)
+            return std::nullopt;
+        imageField = std::move(*contract);
     }
 
     const auto query = call.operation == Operation::ReadRunEvents ? "after=" + std::to_string(call.after) : "";
-    const Route route{call.operation, Audience::Caller, call.capability.empty() ? call.resource : call.capability, query};
+    const Route route{call.operation, call.capability.empty() ? call.resource : call.capability, query};
     pipeserve::HttpRequest rest;
     try {
         rest = restRequest(call, request, route, original);
     } catch (const json::ReadFailure&) {
         return std::nullopt;
     }
-    const auto payload = call.operation == Operation::StartRun || call.operation == Operation::ValidateWorkflow
+    const auto payload = call.operation == Operation::StartRun || call.operation == Operation::StartEnvironmentApply ||
+                         call.operation == Operation::ValidateWorkflow
         ? std::optional<WorkflowMutation>(call.payload) : std::nullopt;
     const auto result = dispatch(route, role, payload, rest);
     if (result.is_success()) {
-        auto reply = writeReply(call, result.value());
+        auto reply = writeReply(call, result.value(), imageField, modernMcpRequest(request));
         if (reply)
             return reply;
     }
@@ -367,7 +442,7 @@ std::optional<pipeserve::HttpResponse> tryMcpWorkflowCall(
     // The backend might have committed a mutation before the
     // reply became unavailable. Give the caller an error without replaying it.
     json::Reader reader;
-    return writeEnvelope(reader, call, "workflow REST service is unavailable", std::nullopt);
+    return writeEnvelope(reader, call, "workflow REST service is unavailable", std::nullopt, modernMcpRequest(request));
 }
 
 } // namespace dockpipe::mcp_http

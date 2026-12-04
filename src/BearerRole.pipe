@@ -1,5 +1,5 @@
 module Dockpipe.Mcp.Http;
 
 public Enum BearerRole {
-    Invalid, Caller, Operator
+    Invalid, Caller
 }

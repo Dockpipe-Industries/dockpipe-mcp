@@ -32,13 +32,35 @@ if(DOCKPIPE_MCP_OPERATION STREQUAL "build")
         -DPIPELANG_SDK_PREFIX=$ENV{PIPELANG_SDK_PREFIX}
         -DPIPELANG_SDK_MANIFEST_SHA256=$ENV{PIPELANG_SDK_MANIFEST_SHA256}
         -DPIPESERVE_PREFIX=$ENV{PIPESERVE_PREFIX}
-        -DDOCKPIPE_MCP_BUILD_TRANSITION_HOST=ON)
+        -DDOCKPIPE_MCP_BUILD_HOST=ON)
     run_checked(600 "${CMAKE_COMMAND}" --build "${build_dir}" --config Release --parallel 2)
 elseif(DOCKPIPE_MCP_OPERATION STREQUAL "test")
     run_checked(120 "${CMAKE_CTEST_COMMAND}" --test-dir "${build_dir}" --build-config Release
         --output-on-failure --no-tests=error --timeout 30)
 elseif(DOCKPIPE_MCP_OPERATION STREQUAL "package")
-    run_checked(90 "${CMAKE_CPACK_COMMAND}" --config "${build_dir}/CPackConfig.cmake" -B "${build_dir}/package")
+    run_checked(90 "${CMAKE_CPACK_COMMAND}" --config "${build_dir}/CPackConfig.cmake" -C Release -B "${build_dir}/package")
+    file(STRINGS "${build_dir}/dockpipe-mcp-host-Release.path" host_executable LIMIT_COUNT 1)
+    set(workflow_source "${build_dir}/workflow-package/dockpipe-mcp")
+    set(workflow_workdir "${build_dir}/workflow-package/project")
+    file(MAKE_DIRECTORY "${workflow_source}/assets/tooling/bin" "${workflow_workdir}")
+    file(COPY "package/dockpipe-mcp/" "LICENSE" DESTINATION "${workflow_source}")
+    file(COPY "${host_executable}" DESTINATION "${workflow_source}/assets/tooling/bin")
+    run_checked(60 "$ENV{DOCKPIPE_BIN}" package compile workflow "${workflow_source}"
+        --workdir "${workflow_workdir}" --force)
+    run_checked(60 "${CMAKE_COMMAND}" -E env --unset=DOCKPIPE_WORKFLOW_DIR
+        --unset=DOCKPIPE_WORKFLOW_CONFIG --unset=DOCKPIPE_WORKFLOW_CONFIG_URI
+        --unset=DOCKPIPE_ARGS_JSON --unset=DOCKPIPE_REPO_ROOT --unset=DOCKPIPE_SOURCE_ROOT
+        --unset=DOCKPIPE_WORKDIR "$ENV{DOCKPIPE_BIN}" --workdir "${workflow_workdir}" --workflow dockpipe-mcp -- --version)
+    file(GLOB_RECURSE archives "${workflow_workdir}/bin/*.tar.gz")
+    list(LENGTH archives archive_count)
+    if(NOT archive_count EQUAL 1)
+        message(FATAL_ERROR "Expected one compiled MCP workflow package, found ${archive_count}")
+    endif()
+    list(GET archives 0 archive)
+    get_filename_component(archive_name "${archive}" NAME)
+    file(COPY "${archive}" DESTINATION "${build_dir}/package")
+    file(SHA256 "${archive}" digest)
+    file(WRITE "${build_dir}/package/${archive_name}.sha256" "${digest}  ${archive_name}\n")
 else()
     message(FATAL_ERROR "Select check, build, test, or package")
 endif()

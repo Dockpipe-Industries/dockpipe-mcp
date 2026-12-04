@@ -62,13 +62,22 @@ public model Class McpWorkflowCallDecoder {
         if (!id.HasValue || !parameters.HasValue)
             return Result<McpWorkflowCall,string>.Failure("mcp.workflow_call.not_applicable");
         JsonNode params = parameters.Value;
-        if (try reader.Kind(params) != JsonKind.Object || try reader.Count(params) != 2)
+        if (try reader.Kind(params) != JsonKind.Object)
             return Result<McpWorkflowCall,string>.Failure("mcp.workflow_call.not_applicable");
         string name = try ReadText(params, "name");
         JsonNode? arguments = try reader.FindMember(params, "arguments");
-        if (!arguments.HasValue || try reader.Kind(arguments.Value) != JsonKind.Object)
+        JsonNode? metadata = try reader.FindMember(params, "_meta");
+        int knownCount = 1;
+        if (metadata.HasValue) {
+            if (try reader.Kind(metadata.Value) != JsonKind.Object)
+                return Result<McpWorkflowCall,string>.Failure("mcp.workflow_call.not_applicable");
+            knownCount = knownCount + 1;
+        }
+        if (arguments.HasValue)
+            knownCount = knownCount + 1;
+        if (try reader.Count(params) != knownCount)
             return Result<McpWorkflowCall,string>.Failure("mcp.workflow_call.not_applicable");
-        McpWorkflowCall call = try DecodeArguments(name, arguments.Value);
+        McpWorkflowCall call = try DecodeOptionalArguments(name, arguments);
 
         JsonKind idKind = try reader.Kind(id.Value);
         if (idKind == JsonKind.Number) {
@@ -80,32 +89,21 @@ public model Class McpWorkflowCallDecoder {
         return Result<McpWorkflowCall,string>.Success(call);
     }
 
-    private bool IsBrowserViewport(JsonNode args, int count) {
-        if (count != 2)
-            return false;
-        Result<string,string> session = ReadText(args, "id");
-        if (!session.IsSuccess)
-            return false;
-        Result<JsonNode?,string> command = reader.FindMember(args, "command");
-        if (!command.IsSuccess || !command.Value.HasValue)
-            return false;
-        JsonNode node = command.Value.Value;
-        Result<JsonKind,string> kind = reader.Kind(node);
-        if (!kind.IsSuccess || kind.Value != JsonKind.Object)
-            return false;
-        Result<int,string> size = reader.Count(node);
-        if (!size.IsSuccess)
-            return false;
-        Result<string,string> action = ReadText(node, "kind");
-        if (!action.IsSuccess)
-            return false;
-        if (action.Value == "viewport")
-            return size.Value == 1;
-        if (action.Value != "viewport-resize" || size.Value != 3)
-            return false;
-        Result<JsonNode?,string> width = reader.FindMember(node, "width");
-        Result<JsonNode?,string> height = reader.FindMember(node, "height");
-        return width.IsSuccess && height.IsSuccess && width.Value.HasValue && height.Value.HasValue;
+    private Result<McpWorkflowCall,string> DecodeOptionalArguments(string name, JsonNode? arguments) {
+        if (arguments.HasValue) {
+            if (try reader.Kind(arguments.Value) != JsonKind.Object)
+                return Result<McpWorkflowCall,string>.Failure("mcp.workflow_call.not_applicable");
+            return DecodeArguments(name, arguments.Value);
+        }
+        if (name == "dockpipe.run.list")
+            return Result<McpWorkflowCall,string>.Success(new McpWorkflowCall { operation = Operation.ListRuns });
+        if (name == "dockpipe.cli.commands")
+            return Result<McpWorkflowCall,string>.Success(new McpWorkflowCall { operation = Operation.ListCommands });
+        if (!CapabilityNameMatches(name))
+            return Result<McpWorkflowCall,string>.Failure("mcp.workflow_call.not_applicable");
+        return Result<McpWorkflowCall,string>.Success(new McpWorkflowCall {
+            operation = Operation.InvokeCapability, capability = name, registryCapability = true, implicitArguments = true
+        });
     }
 
     private Result<McpWorkflowCall,string> DecodeArguments(string name, JsonNode args) {
@@ -122,13 +120,18 @@ public model Class McpWorkflowCallDecoder {
             return Result<McpWorkflowCall,string>.Success(new McpWorkflowCall { operation = Operation.ListCommands });
         if (name == "dockpipe.cli.prepare" && count == 1)
             return DecodeCommand(args);
-        if ((name == "dockpipe.workflow.run" || name == "dockpipe.cli.run") && count == 4) {
+        if (name == "dockpipe.workflow.document.edit")
+            return Result<McpWorkflowCall,string>.Success(new McpWorkflowCall { operation = Operation.EditDocument });
+        if ((name == "dockpipe.workflow.run" || name == "dockpipe.cli.run" || name == "dockpipe.environment.apply") && count == 4) {
             string revision = try ReadText(args, "revision_id");
             string target = try ReadText(args, "target");
             string approval = try ReadText(args, "approval_id");
             string key = try ReadText(args, "idempotency_key");
+            Operation startOperation = Operation.StartRun;
+            if (name == "dockpipe.environment.apply")
+                startOperation = Operation.StartEnvironmentApply;
             return Result<McpWorkflowCall,string>.Success(new McpWorkflowCall {
-                operation = Operation.StartRun,
+                operation = startOperation,
                 requiresCommandTools = name == "dockpipe.cli.run",
                 payload = new WorkflowMutation {
                     revisionId = revision, target = target, approvalId = approval, idempotencyKey = key
@@ -163,8 +166,7 @@ public model Class McpWorkflowCallDecoder {
             if (!CapabilityNameMatches(name))
                 return Result<McpWorkflowCall,string>.Failure("mcp.workflow_call.not_applicable");
             return Result<McpWorkflowCall,string>.Success(new McpWorkflowCall {
-                operation = Operation.InvokeCapability, capability = name, registryCapability = true,
-                browserViewport = name == "dockpipe.browser.action" && IsBrowserViewport(args, count)
+                operation = Operation.InvokeCapability, capability = name, registryCapability = true
             });
         }
 

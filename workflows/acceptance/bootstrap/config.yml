@@ -1,0 +1,8 @@
+name: dockpipe-mcp-acceptance-backend
+description: Build the pinned DockPipe REST runtime for standalone MCP acceptance.
+docker_preflight: false
+steps:
+  - id: build-runtime
+    kind: host
+    cwd: repo
+    cmd: sh workflows/acceptance/bootstrap/assets/scripts/build.sh
