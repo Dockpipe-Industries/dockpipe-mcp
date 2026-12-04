@@ -657,7 +657,14 @@ def write_fixture_package(root, package_name, members, kind="workflow"):
 
 def start_reviewed_cli(client, operator, reconnect, arguments, revision=None, start_tool="dockpipe.cli.run"):
     if revision is None:
-        revision = client.tool("dockpipe.cli.prepare", {"arguments": arguments})
+        payload = {"arguments": arguments}
+        revision = client.tool("dockpipe.cli.prepare", payload)
+        rest_revision, _ = client.request("POST", "/api/v1/command-revisions", "REST CLI preparation", payload)
+        require(revision["revision_id"] and revision["digest"]
+                and revision["revision_id"] == rest_revision["revision_id"]
+                and revision["digest"] == rest_revision["digest"],
+                "MCP and direct REST prepared different CLI revisions")
+
     details, _ = operator.request("GET", "/api/v1/workflow-revisions/" + revision["revision_id"], "REST CLI revision")
     require(details["command"]["arguments"] == arguments, "the operator did not review the exact CLI argv")
     return start_reviewed_run(client, operator, reconnect, revision, start_tool)
