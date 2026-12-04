@@ -22,14 +22,12 @@ bool validToken(std::string_view token) {
 
 } // namespace
 
-BearerCredentials::BearerCredentials(std::string_view caller, std::string_view operatorToken) {
-    if (!validToken(caller) || !validToken(operatorToken))
-        throw std::invalid_argument("DockPipe requires two bounded bearer credentials");
+BearerCredentials::BearerCredentials(std::string_view caller) {
+    if (!validToken(caller))
+        throw std::invalid_argument("DockPipe requires a bounded caller credential");
 
     caller_ = Hash(std::string(bearerPrefix) + std::string(caller));
-    operator_ = Hash(std::string(bearerPrefix) + std::string(operatorToken));
-    if (CRYPTO_memcmp(caller_.data(), operator_.data(), caller_.size()) == 0)
-        throw std::invalid_argument("DockPipe caller and operator credentials must differ");
+
 }
 
 BearerRole BearerCredentials::Authenticate(std::string_view authorization) const {
@@ -38,11 +36,8 @@ BearerRole BearerCredentials::Authenticate(std::string_view authorization) const
 
     const auto received = Hash(authorization);
     const bool caller = CRYPTO_memcmp(received.data(), caller_.data(), received.size()) == 0;
-    const bool operatorRole = CRYPTO_memcmp(received.data(), operator_.data(), received.size()) == 0;
     if (caller)
         return BearerRole::Caller;
-    if (operatorRole)
-        return BearerRole::Operator;
     return BearerRole::Invalid;
 }
 

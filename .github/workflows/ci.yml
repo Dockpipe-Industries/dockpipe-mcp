@@ -64,11 +64,18 @@ jobs:
           ref: 2cd0de087bd585ad0cdd62b09f3cb4f0c0ecdd06
           path: .ci-pipeserve
           persist-credentials: false
+      - name: Read the locked workflow API revision
+        if: matrix.runner == 'ubuntu-24.04'
+        id: runtime
+        run: |
+          revision=$(sed -n 's/^DOCKPIPE_RUNTIME=//p' tooling/native-source.lock)
+          [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
+          echo "sha=$revision" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: matrix.runner == 'ubuntu-24.04'
         with:
           repository: Dockpipe-Industries/dockpipe
-          ref: ad8ba677949b23aedb572ea4dfb81415e1a6e93d
+          ref: ${{ steps.runtime.outputs.sha }}
           path: .ci-dockpipe
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
@@ -108,6 +115,8 @@ jobs:
           path: |
             ${{ env.DOCKPIPE_MCP_BUILD_DIR }}/package/dockpipe-mcp-*.tar.gz
             ${{ env.DOCKPIPE_MCP_BUILD_DIR }}/package/dockpipe-mcp-*.tar.gz.sha256
+            ${{ env.DOCKPIPE_MCP_BUILD_DIR }}/package/dockpipe-workflow-dockpipe-mcp-*.tar.gz
+            ${{ env.DOCKPIPE_MCP_BUILD_DIR }}/package/dockpipe-workflow-dockpipe-mcp-*.tar.gz.sha256
           if-no-files-found: error
           retention-days: 14
           compression-level: 0

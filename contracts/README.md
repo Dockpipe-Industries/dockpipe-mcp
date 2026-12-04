@@ -1,12 +1,13 @@
-# Core MCP tools
+# MCP tool contracts
 
-`core-tools.v1.json` records the built-in MCP tool descriptors from the Go host,
-including its input and output schema. It covers the fixed versioned REST
-routes. The standalone host combines those descriptors with the REST
-capability registry published by the connected runtime.
+`core-tools.v1.json` defines the fixed MCP tool descriptors and their input and
+output schemas. The host combines them with the capability registry published
+by the connected Dockpipe runtime. Discovery probes the runtime for optional
+command and environment-apply support.
 
-Discovery filters optional command and environment-apply tools by probing
-their REST routes. The tests compare the advertised availability and verify
-that authorized discovery uses REST without a forwarded MCP request. Update
-this contract with intentional wire changes and compare it with the Go baseline
-during the migration.
+The inventory fixture initializes the installed workflow package and pages
+through its advertised tools. It compares each descriptor with the SHA-256 of
+the legacy host's descriptor serialized as compact, sorted-key JSON. The
+baseline covers the fixture's 129 enabled tools, including optional command
+and environment-apply tools. Review schema and description changes alongside
+updates to those checksums.

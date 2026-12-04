@@ -11,12 +11,10 @@
 #include <utility>
 
 using dockpipe::mcp_http::Application;
-using dockpipe::mcp_http::Audience;
 using dockpipe::mcp_http::BearerCredentials;
 using dockpipe::mcp_http::BearerRole;
 using dockpipe::mcp_http::Operation;
 using dockpipe::mcp_http::Route;
-using dockpipe::mcp_http::Router;
 using dockpipe::mcp_http::WorkflowMutation;
 using namespace pipeserve;
 using namespace pipelang::model;
@@ -26,50 +24,6 @@ namespace {
 void require(bool condition, std::string_view detail) {
     if (!condition)
         throw std::runtime_error(std::string(detail));
-}
-
-void compareRoutes() {
-    Router router;
-    struct Case {
-        const char* method;
-        const char* target;
-        Operation operation;
-        Audience audience;
-        const char* resource = "";
-        const char* query = "";
-    };
-    const Case cases[] = {
-        {"POST", "/mcp", Operation::Mcp, Audience::Caller},
-        {"GET", "/mcp", Operation::Mcp, Audience::Caller},
-        {"GET", "/api/v1/capabilities", Operation::ListCapabilities, Audience::Caller},
-        {"POST", "/api/v1/capabilities/dockpipe.browser.action", Operation::InvokeCapability, Audience::Caller, "dockpipe.browser.action"},
-        {"GET", "/api/v1/capabilities/dockpipe.browser.action", Operation::ReadCapability, Audience::Caller, "dockpipe.browser.action"},
-        {"POST", "/api/v1/workflow-revisions", Operation::ValidateWorkflow, Audience::Caller},
-        {"GET", "/api/v1/workflow-revisions/rev", Operation::ReadRevision, Audience::CallerOrOperator, "rev"},
-        {"GET", "/api/v1/workflow-plans/rev", Operation::PlanWorkflow, Audience::CallerOrOperator, "rev"},
-        {"POST", "/api/v1/workflow-documents", Operation::EditDocument, Audience::Caller},
-        {"POST", "/api/v1/runs", Operation::StartRun, Audience::Caller},
-        {"GET", "/api/v1/runs", Operation::ListRuns, Audience::Caller},
-        {"HEAD", "/api/v1/runs/run", Operation::ReadRun, Audience::Caller, "run"},
-        {"GET", "/api/v1/runs/run/events?after=7", Operation::ReadRunEvents, Audience::Caller, "run", "after=7"},
-        {"POST", "/api/v1/runs/run/cancel", Operation::CancelRun, Audience::Caller, "run"},
-        {"GET", "/api/v1/approval-requests/rev", Operation::ReadApproval, Audience::CallerOrOperator, "rev"},
-        {"POST", "/api/v1/approvals", Operation::Approve, Audience::Operator},
-        {"DELETE", "/api/v1/approvals/ticket", Operation::RevokeApproval, Audience::Operator, "ticket"},
-        {"GET", "/api/v1/cli/commands", Operation::ListCommands, Audience::Caller},
-        {"POST", "/api/v1/command-revisions", Operation::PrepareCommand, Audience::Caller},
-        {"POST", "/api/v1/environment-applies", Operation::StartEnvironmentApply, Audience::Caller},
-        {"GET", "/api/v1/approvals", Operation::MethodNotAllowed, Audience::None},
-        {"GET", "/api/v1/runs/run/cancel", Operation::MethodNotAllowed, Audience::None},
-        {"POST", "/api/v1/runs/run/current", Operation::Unknown, Audience::None},
-        {"GET", "/api/v1/runs//events", Operation::Unknown, Audience::None},
-        {"POST", "/mcp-extra", Operation::Unknown, Audience::None},
-    };
-    for (const auto& test : cases) {
-        const auto route = router.Match(test.method, test.target);
-        require(route.operation == test.operation && route.audience == test.audience &&
-                route.resource == test.resource && route.query == test.query, test.target);
-    }
 }
 
 class FixtureTransport final : public ITlsTransport {
@@ -117,18 +71,11 @@ std::int64_t send(Server& server) {
 void serveRoute() {
     const std::string callerToken = "fixture-caller-token-000000000000";
     const std::string operatorToken = "fixture-operator-token-0000000000";
-    try {
-        BearerCredentials invalid(callerToken, callerToken);
-        throw std::runtime_error("shared caller and operator credential was accepted");
-    } catch (const std::invalid_argument&) {
-    }
-
     auto transport = std::make_shared<FixtureTransport>();
     int calls = 0;
-    int legacyCalls = 0;
     int cliStarts = 0;
     bool cliEnabled = true;
-    auto app = std::make_shared<Application>("fixture", BearerCredentials(callerToken, operatorToken),
+    auto app = std::make_shared<Application>("fixture", BearerCredentials(callerToken),
         [&](const Route& route, BearerRole role, const std::optional<WorkflowMutation>& decoded,
             const HttpRequest& request) {
             ++calls;
@@ -138,15 +85,6 @@ void serveRoute() {
                      route.operation == Operation::CancelRun || request.body.length() > 0),
                     "the dispatcher did not receive a sanitized request");
             switch (route.operation) {
-                case Operation::Approve:
-                    require(role == BearerRole::Operator, "approval did not reach dispatch as an operator request");
-                    if (!decoded.has_value()) {
-                        ++legacyCalls;
-                    } else {
-                        require(decoded->revisionId == "rev" && decoded->digest == "digest",
-                                "typed approval did not retain its revision and digest");
-                    }
-                    return Result<HttpResponse>::Success(HttpResponse{201, "application/json", request.body});
                 case Operation::StartRun:
                     require(request.method == "POST" && request.path == "/api/v1/runs" && decoded.has_value(),
                             "start was not routed to the exact REST endpoint");
@@ -246,7 +184,7 @@ void serveRoute() {
                             "generic MCP dispatch did not read the exact live capability contract");
                     if (route.resource == "dockpipe.browser.action")
                         return Result<HttpResponse>::Success(HttpResponse{
-                            200, "application/json", ByteBuffer::FromUtf8(R"({"name":"dockpipe.browser.action","mcp_image_field":"image"})"),
+                            200, "application/json", ByteBuffer::FromUtf8(R"({"name":"dockpipe.browser.action","output_image_field":"image"})"),
                         });
                     if (route.resource == "dockpipe.disabled")
                         return Result<HttpResponse>::Success(HttpResponse{404, "application/json", {}});
@@ -312,12 +250,10 @@ void serveRoute() {
                         200, "application/json", ByteBuffer::FromUtf8("{\"path\":\"result.txt\",\"offset\":32,\"next_offset\":48,\"data\":\"b2s=\"}\n"),
                     });
                 }
-                case Operation::Mcp:
-                    throw std::runtime_error("an MCP request was sent to the REST backend");
                 case Operation::ReadApproval:
                     require(route.resource == "fixture-revision" && request.path == "/api/v1/approval-requests/fixture-revision",
                             "approval request lost its revision");
-                    require(role == BearerRole::Caller || role == BearerRole::Operator, "review audience was lost");
+                    require(role == BearerRole::Caller, "review audience was lost");
                     return Result<HttpResponse>::Success(HttpResponse{
                         200, "application/json", ByteBuffer::FromUtf8("{\"revision_id\":\"fixture-revision\",\"status\":\"pending\"}\n"),
                     });
@@ -405,30 +341,11 @@ void serveRoute() {
             transport->output.decodeUtf8().find("dockpipe.workflow.validate") != std::string::npos &&
             transport->output.decodeUtf8().find("dockpipe.environment.apply") == std::string::npos,
             "standalone tool discovery omitted a REST operation or exposed an unavailable tool");
-    require(request("POST", "/api/v1/approvals", operatorBearer, "", "fixture",
-                    R"({"Revision_ID":"rev","digest":"digest"})") == 201, "typed approval did not reach the service");
-    require(request("POST", "/api/v1/runs", caller, "", "fixture",
-                    R"({"revision_id":"rev","target":"local","approval_id":"approval","idempotency_key":"key"})") == 200,
-            "typed start did not reach the service");
-    require(request("POST", "/api/v1/workflow-revisions", caller, "", "fixture",
-                    R"({"yaml":"name: sample\n","artifacts":["out.txt"]})") == 200,
-            "typed workflow validation did not reach the service");
-    require(request("POST", "/api/v1/approvals", operatorBearer, "", "fixture",
-                    R"({"revision_id":"one","revision_id":"two"})") == 201 && legacyCalls == 1,
-            "duplicate fields no longer reach the compatibility backend");
-    require(request("POST", "/api/v1/approvals", operatorBearer, "", "fixture", R"({"extra":"value"})") == 400 &&
-            transport->output.decodeUtf8().ends_with("{\"error\":\"expected one bounded JSON request\"}\n"),
-            "unknown approval fields were dispatched or changed the error shape");
-    require(request("POST", "/api/v1/runs", caller, "", "fixture", R"({"target":true})") == 400 &&
-            request("POST", "/api/v1/workflow-revisions", caller, "", "fixture", R"({"yaml":"text"} {})") == 400,
-            "malformed workflow request was dispatched");
+    require(request("POST", "/api/v1/approvals", operatorBearer) == 404 &&
+            request("GET", "/api/v1/runs", caller) == 404 && calls == beforeDiscovery + 3,
+            "the MCP listener forwarded an external REST request");
     require(request("POST", "/mcp", caller, "https://fixture") == 400, "invalid MCP input did not fail in the adapter");
-    require(request("GET", "/api/v1/approval-requests/fixture-revision", caller) == 200 &&
-            request("GET", "/api/v1/approval-requests/fixture-revision", operatorBearer) == 200,
-            "both roles must be able to read the exact review");
-
-    require(request("POST", "/api/v1/approvals", caller) == 401 &&
-            request("POST", "/mcp", operatorBearer) == 401, "a bearer was accepted by a different role");
+    require(request("POST", "/mcp", operatorBearer) == 401, "a bearer was accepted by a different role");
     const auto unauthenticated = transport->output.decodeUtf8();
     require(unauthenticated.find("WWW-Authenticate: Bearer\r\n") != std::string::npos &&
             unauthenticated.ends_with("{\"error\":\"authorization required\"}\n"), "authorization error shape changed");
@@ -439,9 +356,6 @@ void serveRoute() {
     require(request("POST", "/mcp", caller + "\r\nAuthorization: " + operatorBearer) == 400,
             "duplicate authorization framing reached the application");
     require(request("POST", "/api/v1/does-not-exist", "") == 404, "unknown route changed status");
-    require(request("GET", "/api/v1/approvals", "") == 405 &&
-            transport->output.decodeUtf8().find("Allow: POST\r\n") != std::string::npos, "wrong method did not identify allowed methods");
-
     require(request("POST", "/mcp", caller, "https://other.example") == 403 &&
             transport->output.decodeUtf8().ends_with("invalid Origin\n"), "cross-origin request reached dispatch");
     require(request("POST", "/mcp", caller, "", "other.example") == 403 &&
@@ -639,10 +553,8 @@ void serveRoute() {
 
 void strictRestBoundary() {
     const std::string caller = "fixture-caller-token-000000000000";
-    const std::string operatorToken = "fixture-operator-token-0000000000";
-    Application app("fixture", BearerCredentials(caller, operatorToken),
+    Application app("fixture", BearerCredentials(caller),
         [](const Route& route, BearerRole, const std::optional<WorkflowMutation>&, const HttpRequest&) {
-            require(route.operation != Operation::Mcp, "REST-only mode forwarded the MCP endpoint");
             if (route.operation == Operation::ListRuns)
                 return Result<HttpResponse>::Success(HttpResponse{
                     200, "application/json", ByteBuffer::FromUtf8(R"({"runs":[]})"),
@@ -668,14 +580,14 @@ void strictRestBoundary() {
             request.headers.add("mcp-name", std::string(name));
         request.body = ByteBuffer::FromUtf8(std::string(body));
         const auto response = app.Handle(std::move(request));
-        require(response.is_success(), "REST-only mode did not produce an HTTP response");
+        require(response.is_success(), "MCP adapter did not produce an HTTP response");
         return response.value();
     };
     const auto older = sendMcp("POST",
         R"({"jsonrpc":"2.0","id":"older","method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"fixture","version":"1"}}})", "");
     require(older.status == 200 && older.body.decodeUtf8().find(R"("protocolVersion":"2025-06-18")") != std::string::npos,
-            "REST-only mode did not negotiate the requested supported protocol");
-    require(sendMcp("GET", "", "2025-06-18").status == 405, "a stateless REST-only listener advertised server events");
+            "MCP adapter did not negotiate the requested supported protocol");
+    require(sendMcp("GET", "", "2025-06-18").status == 405, "the stateless MCP listener advertised server events");
     require(sendMcp("POST", "{}", "1900-01-01").status == 400, "an unsupported protocol version was accepted");
     const auto withoutArguments = sendMcp("POST",
         R"({"jsonrpc":"2.0","id":33,"method":"tools/call","params":{"name":"dockpipe.run.list","_meta":{"progressToken":1}}})", "2025-06-18");
@@ -719,7 +631,6 @@ void strictRestBoundary() {
 
 int main() {
     try {
-        compareRoutes();
         serveRoute();
         strictRestBoundary();
         return 0;

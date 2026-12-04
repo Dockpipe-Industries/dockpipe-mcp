@@ -24,30 +24,31 @@ def verify_modern(fixture, root, runtime, host):
     environment = {
         **os.environ,
         "DOCKPIPE_MCP_TOKEN": caller,
-        "DOCKPIPE_MCP_OPERATOR_TOKEN": operator,
+        "DOCKPIPE_API_TOKEN": caller,
+        "DOCKPIPE_API_OPERATOR_TOKEN": operator,
         "DOCKPIPE_GLOBAL_ROOT": str(root / "global"),
     }
     capabilities = root / "capabilities.json"
     capabilities.write_text(json.dumps({"enable": ["system"]}), encoding="utf-8")
     runtime_args = [
-        str(runtime), "mcp", "serve", "--workdir", str(workspace), "--allow-submitted-workflows",
+        str(runtime), "workflow", "serve", "--workdir", str(workspace), "--allow-submitted-workflows",
         "--capabilities-file", str(capabilities), "--run-store", str(root / "run-state"),
     ]
     tls = ssl.create_default_context(cafile=root / "ca.crt")
     tls.load_cert_chain(root / "client.crt", root / "client.key")
-    with fixture.listener(root, environment, "dockpipe", runtime_args, "http") as (_, backend_port):
+    with fixture.listener(root, environment, "dockpipe", runtime_args, "http") as (runtime_origin, backend_port):
         host_args = [
             str(host), str(root / "server.crt"), str(root / "server.key"), str(root / "ca.crt"),
             fingerprint, str(backend_port),
         ]
         with fixture.listener(root, environment, "pipeserve", host_args, "https") as (origin, _):
-            verify_clients(fixture, origin, tls, caller, operator)
+            verify_clients(fixture, origin, runtime_origin, tls, caller, operator)
 
 
-def verify_clients(fixture, origin, tls, caller, operator):
+def verify_clients(fixture, origin, runtime_origin, tls, caller, operator):
     class ModernClient(fixture.ServiceClient):
         def __init__(self, bearer):
-            super().__init__(origin, bearer, tls, {}, True)
+            super().__init__(origin, bearer, tls, {}, True, runtime_origin)
             self.protocol = VERSION
 
         def call(self, method, parameters, label=None):
@@ -86,7 +87,7 @@ def verify_clients(fixture, origin, tls, caller, operator):
     review = first.tool("dockpipe.workflow.validate", submitted)
     fixture.require(bool(review.get("revision_id")), "workflow validation did not return a revision")
 
-    approver = fixture.ServiceClient(origin, operator, tls, {}, True)
+    approver = fixture.ServiceClient(origin, operator, tls, {}, True, runtime_origin)
     approval, _ = approver.request("POST", "/api/v1/approvals", "per-request REST approval", {
         "revision_id": review["revision_id"], "digest": review["digest"],
     }, expected_status=201)

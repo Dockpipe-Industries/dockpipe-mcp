@@ -1,5 +1,5 @@
 name: dockpipe-mcp-acceptance
-description: Verify a standalone host against the pinned DockPipe two-client wire contract.
+description: Verify a standalone host against the DockPipe REST service with two MCP clients.
 docker_preflight: false
 steps:
   - id: wire-contract

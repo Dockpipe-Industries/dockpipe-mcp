@@ -39,6 +39,11 @@ std::string credential(const char* name) {
 } // namespace
 
 int main(int argc, char** argv) {
+    if (argc == 2 && std::string_view(argv[1]) == "--version") {
+        std::cout << "dockpipe-mcp " << DOCKPIPE_MCP_VERSION << '\n';
+        return 0;
+    }
+
     if (argc < 6) {
         std::cerr << "usage: dockpipe-mcp SERVER_CERT SERVER_KEY CLIENT_CA CLIENT_FINGERPRINT DOCKPIPE_PORT [--port PORT]\n";
         return 2;
@@ -48,8 +53,6 @@ int main(int argc, char** argv) {
         std::uint16_t listenerPort = 0;
         for (int index = 6; index < argc; ++index) {
             const std::string_view option = argv[index];
-            if (option == "--rest-only")
-                continue;
             if (option != "--port" || listenerPort != 0 || index + 1 == argc)
                 throw std::invalid_argument("expected a single --port PORT option");
             listenerPort = parsePort(argv[++index], "the MCP listener");
@@ -61,11 +64,10 @@ int main(int argc, char** argv) {
             throw std::invalid_argument("the allowed peer requires a lowercase SHA-256 certificate fingerprint");
 
         const auto caller = credential("DOCKPIPE_MCP_TOKEN");
-        const auto operatorToken = credential("DOCKPIPE_MCP_OPERATOR_TOKEN");
-        auto credentials = dockpipe::mcp_http::BearerCredentials(caller, operatorToken);
+        auto credentials = dockpipe::mcp_http::BearerCredentials(caller);
         const auto port = parsePort(argv[5], "the DockPipe backend");
 
-        auto dispatch = dockpipe::mcp_http::LoopbackDispatch(port, caller, operatorToken);
+        auto dispatch = dockpipe::mcp_http::LoopbackDispatch(port, caller);
         pipeserve::TlsConfiguration configuration;
         configuration.port = listenerPort;
         configuration.certificateFile = argv[1];

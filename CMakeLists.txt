@@ -35,7 +35,7 @@ file(WRITE "${source_references}"
 pipelang_add_model(dockpipe_mcp_routes
     PROJECT_ROOT "${CMAKE_CURRENT_SOURCE_DIR}"
     SOURCE_ROOT src
-    ENTRY Router.pipe
+    ENTRY McpWorkflowCallDecoder.pipe
     NAMESPACE dockpipe_mcp_routes
     SOURCE_LIBRARIES "${source_references}"
     OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/generated")
@@ -62,6 +62,7 @@ option(DOCKPIPE_MCP_BUILD_HOST "Build the standalone DockPipe MCP host" ON)
 if(DOCKPIPE_MCP_BUILD_HOST)
     add_subdirectory(sdk/rest)
     add_executable(dockpipe_mcp_host TransitionHost.cpp LoopbackDispatch.cpp)
+    target_compile_definitions(dockpipe_mcp_host PRIVATE DOCKPIPE_MCP_VERSION="${PROJECT_VERSION}")
     set_target_properties(dockpipe_mcp_host PROPERTIES OUTPUT_NAME dockpipe-mcp)
     target_link_libraries(dockpipe_mcp_host PRIVATE dockpipe_mcp_pipeserve Dockpipe::RestV1)
 endif()

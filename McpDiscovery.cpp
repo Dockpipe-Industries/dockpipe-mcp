@@ -49,13 +49,13 @@ pipeserve::HttpRequest restRequest(const pipeserve::HttpRequest& request, std::s
 }
 
 bool commandToolsEnabled(const pipeserve::HttpRequest& request, BearerRole role, const Dispatch& dispatch) {
-    const Route route{Operation::ListCommands, Audience::Caller, "", ""};
+    const Route route{Operation::ListCommands, "", ""};
     const auto reply = dispatch(route, role, std::nullopt, restRequest(request, "HEAD", "/api/v1/cli/commands"));
     return reply.is_success() && reply.value().status == 200;
 }
 
 bool environmentApplyEnabled(const pipeserve::HttpRequest& request, BearerRole role, const Dispatch& dispatch) {
-    const Route route{Operation::StartEnvironmentApply, Audience::Caller, "", ""};
+    const Route route{Operation::StartEnvironmentApply, "", ""};
     const auto reply = dispatch(route, role, std::nullopt, restRequest(request, "HEAD", "/api/v1/environment-applies"));
     if (!reply.is_success() || reply.value().status != 405)
         return false;
@@ -149,7 +149,7 @@ std::optional<pipeserve::HttpResponse> discoverTools(
     const auto offset = parseCursor(cursor);
     if (!offset)
         return std::nullopt;
-    const Route route{Operation::ListCapabilities, Audience::Caller, "", ""};
+    const Route route{Operation::ListCapabilities, "", ""};
     const auto reply = dispatch(route, role, std::nullopt, restRequest(request, "GET", "/api/v1/capabilities"));
     if (!reply.is_success() || reply.value().status != 200 || reply.value().contentType != "application/json")
         return std::nullopt;

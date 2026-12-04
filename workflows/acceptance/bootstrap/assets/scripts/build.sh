@@ -19,7 +19,7 @@ test "$(git -C "$checkout" rev-parse HEAD)" = "$runtime_pin"
 test -x "$runtime"
 
 package_dir="$DOCKPIPE_MCP_BUILD_DIR/package"
-set -- "$package_dir"/dockpipe-mcp-*.tar.gz
+set -- "$package_dir"/dockpipe-workflow-dockpipe-mcp-*.tar.gz
 test "$#" -eq 1
 test -f "$1"
 archive=$1
@@ -29,13 +29,12 @@ archive=$1
 )
 installed=$(mktemp -d "$RUNNER_TEMP/dockpipe-mcp-package.XXXXXX")
 tar -xzf "$archive" -C "$installed"
-set -- "$installed"/*/bin/dockpipe-mcp
+set -- "$installed"/workflows/dockpipe-mcp/assets/tooling/bin/dockpipe-mcp
 test "$#" -eq 1
 test -x "$1"
 host=$1
 {
     printf 'DOCKPIPE_MCP_RUNTIME_BIN=%s\n' "$runtime"
+    printf 'DOCKPIPE_MCP_WORKFLOW_ARCHIVE=%s\n' "$archive"
     printf 'DOCKPIPE_MCP_HOST_BIN=%s\n' "$host"
-    printf 'DOCKPIPE_MCP_CONTRACT_DIR=%s/workflows/ci/core/assets/scripts\n' "$checkout"
-    printf 'DOCKPIPE_MCP_REQUIRE_REST_ONLY_RUNTIME=1\n'
 } >> "$GITHUB_ENV"

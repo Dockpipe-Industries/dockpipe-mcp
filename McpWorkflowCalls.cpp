@@ -253,7 +253,7 @@ bool commandToolsEnabled(const pipeserve::HttpRequest& incoming, BearerRole role
     support.method = "HEAD";
     support.path = "/api/v1/cli/commands";
     support.peerFingerprint = incoming.peerFingerprint;
-    const Route route{Operation::ListCommands, Audience::Caller, "", ""};
+    const Route route{Operation::ListCommands, "", ""};
     const auto enabled = dispatch(route, role, std::nullopt, support);
     return enabled.is_success() && enabled.value().status == 200;
 }
@@ -265,7 +265,7 @@ std::optional<std::string> capabilityImageField(const McpWorkflowCall& call, con
     metadata.path = "/api/v1/capabilities/" + call.capability;
     metadata.peerFingerprint = incoming.peerFingerprint;
     metadata.headers.add("accept", "application/json");
-    const Route route{Operation::ReadCapability, Audience::Caller, call.capability, ""};
+    const Route route{Operation::ReadCapability, call.capability, ""};
     const auto found = dispatch(route, role, std::nullopt, metadata);
     if (!found.is_success() || found.value().status != 200 || found.value().contentType != "application/json")
         return std::nullopt;
@@ -277,7 +277,7 @@ std::optional<std::string> capabilityImageField(const McpWorkflowCall& call, con
         const auto descriptor = reader.complete(document);
         if (reader.kind(descriptor) != json::Kind::Object)
             return std::nullopt;
-        const auto imageField = reader.find(descriptor, "mcp_image_field");
+        const auto imageField = reader.find(descriptor, "output_image_field");
         const auto name = reader.find(descriptor, "name");
         if (!name || reader.kind(*name) != json::Kind::String || scalarString(reader, *name) != call.capability)
             return std::nullopt;
@@ -415,7 +415,7 @@ std::optional<pipeserve::HttpResponse> tryMcpWorkflowCall(
     }
 
     const auto query = call.operation == Operation::ReadRunEvents ? "after=" + std::to_string(call.after) : "";
-    const Route route{call.operation, Audience::Caller, call.capability.empty() ? call.resource : call.capability, query};
+    const Route route{call.operation, call.capability.empty() ? call.resource : call.capability, query};
     pipeserve::HttpRequest rest;
     try {
         rest = restRequest(call, request, route, original);
