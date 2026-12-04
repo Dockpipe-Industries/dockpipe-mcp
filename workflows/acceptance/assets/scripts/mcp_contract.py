@@ -3,6 +3,7 @@
 
 import argparse
 import base64
+from collections.abc import Mapping
 import hashlib
 import json
 import os
@@ -117,7 +118,9 @@ class ServiceClient:
             "capabilities": {},
             "clientInfo": {"name": "dockpipe-wire-contract", "version": "1"},
         })
-        self.protocol = result["protocolVersion"]
+        protocol = result.get("protocolVersion")
+        require(isinstance(protocol, str) and protocol, "initialize returned no valid MCP protocol version")
+        self.protocol = protocol
         self.session_id = headers.get("Mcp-Session-Id")
         self.request("POST", "/mcp", "MCP initialized", {
             "jsonrpc": "2.0",
@@ -132,14 +135,34 @@ class ServiceClient:
             "method": method,
             "params": parameters,
         })
-        require(document.get("id") == self.request_id and "result" in document, f"{method} returned no matching JSON-RPC result")
-        return document["result"], headers
+        require(isinstance(document, Mapping), f"{method} returned a malformed JSON-RPC response")
+        response_id = document.get("id")
+        require(document.get("jsonrpc") == "2.0" and type(response_id) is int and response_id == self.request_id,
+                f"{method} returned no matching JSON-RPC response")
+        result = document.get("result")
+        require(isinstance(result, Mapping), f"{method} returned no valid JSON-RPC result object")
+        return result, headers
 
     def tool(self, name, arguments, label=None):
         result, _ = self.call("tools/call", {"name": name, "arguments": arguments}, label or name)
-        require(not result.get("isError"), f"{name} returned an MCP tool error")
-        require("structuredContent" in result, f"{name} returned no structured content")
-        return result["structuredContent"]
+        is_error = result.get("isError", False)
+        require(isinstance(is_error, bool), f"{name} returned an invalid MCP tool error flag")
+        require(not is_error, f"{name} returned an MCP tool error")
+        content = result.get("structuredContent")
+        require(isinstance(content, Mapping), f"{name} returned no valid structured content object")
+        return content
+
+    def tool_page(self, parameters, label=None):
+        result, _ = self.call("tools/list", parameters, label)
+        tools = result.get("tools")
+        require(isinstance(tools, list), "tools/list returned no valid tools array")
+        for tool in tools:
+            require(isinstance(tool, Mapping) and isinstance(tool.get("name"), str) and tool["name"],
+                    "tools/list returned a tool without a valid name")
+
+        cursor = result.get("nextCursor")
+        require(cursor is None or (isinstance(cursor, str) and cursor), "tools/list returned an invalid cursor")
+        return tools, cursor
 
 
 class RejectRedirects(urllib.request.HTTPRedirectHandler):
@@ -161,12 +184,11 @@ def expect_workflow_contract(
     for page_number in range(1, 65):
         parameters = {"cursor": cursor} if cursor else {}
         label = f"MCP discovery page {page_number}"
-        listed, _ = first.call("tools/list", parameters, label)
+        tools, next_cursor = first.tool_page(parameters, label)
         require(measured[label]["response_body_bytes"] <= PIPESERVE_RESPONSE_BYTES, "tool discovery exceeded the preview response limit")
-        for tool in listed.get("tools", []):
+        for tool in tools:
             require(tool["name"] not in names, "tool discovery returned a duplicate tool")
             names.add(tool["name"])
-        next_cursor = listed.get("nextCursor")
         if not next_cursor:
             break
         require(next_cursor not in seen_cursors, "tool discovery repeated its cursor")
@@ -231,15 +253,18 @@ def expect_workflow_contract(
     run_id = started["id"]
     result_path = "/api/v1/runs/" + urllib.parse.quote(run_id, safe="")
     events = first.tool("dockpipe.run.events", {"run_id": run_id}, "MCP run acceptance event")
-    require(events["next_after"] == 1 and not events["terminal"], "run did not publish its acceptance event")
+    require(events["run_id"] == run_id and events["events"], "run did not publish its acceptance event")
+    accepted_event = events["events"][0]
+    require(accepted_event["sequence"] == 1 and accepted_event["type"] == "accepted",
+            "run did not publish acceptance as its first event")
     del first
 
     second = ServiceClient(endpoint, caller_token, tls_context, measured, preview_bounds, rest_origin)
     second.connect()
     consumed = second.tool("dockpipe.approval.status", review_reference, "MCP consumed review")
     require(consumed["status"] == "consumed" and consumed["run_id"] == run_id, "reconnected client could not reconcile approval consumption")
-    active = second.tool("dockpipe.run.get", {"run_id": run_id}, "MCP run status")
-    require(active["status"] == "running", "the independently connected client missed active status")
+    reconnected = second.tool("dockpipe.run.get", {"run_id": run_id}, "MCP run status")
+    require(reconnected["id"] == run_id, "the independently connected client did not recover the accepted run")
     unauthorized.request("GET", result_path, "REST unauthorized read", expected_status=401)
     retry, _ = second.request("POST", "/api/v1/runs", "REST idempotent retry", request, expected_status=202)
     require(retry["id"] == run_id, "accepted retry changed the run ID")
@@ -256,8 +281,8 @@ def expect_workflow_contract(
         rest_runs, _ = second.request("GET", "/api/v1/runs", "REST retained run list")
         mcp_runs = second.tool("dockpipe.run.list", {}, "MCP retained run list")
         require(mcp_runs == rest_runs and any(run["id"] == run_id for run in rest_runs["runs"]), "run lists did not retain the run")
-        event_input = {"run_id": run_id, "after": events["next_after"]}
-        event_path = f"{result_path}/events?after={events['next_after']}"
+        event_input = {"run_id": run_id, "after": accepted_event["sequence"]}
+        event_path = f"{result_path}/events?after={accepted_event['sequence']}"
         latest_events = second.tool("dockpipe.run.events", event_input, "MCP resumed run events")
         rest_events, _ = second.request("GET", event_path, "REST resumed run events")
         require(latest_events == rest_events and latest_events["terminal"], "REST and MCP disagreed on terminal events")

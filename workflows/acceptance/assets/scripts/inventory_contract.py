@@ -13,6 +13,22 @@ import subprocess
 import threading
 
 
+class CatalogServer(ThreadingHTTPServer):
+    def __init__(self, handler, tls):
+        super().__init__(("127.0.0.1", 0), handler)
+        self.tls = tls
+
+    def process_request_thread(self, request, client_address):
+        try:
+            request.settimeout(5)
+            secure_request = self.tls.wrap_socket(request, server_side=True)
+        except OSError:
+            self.shutdown_request(request)
+            return
+
+        super().process_request_thread(secure_request, client_address)
+
+
 def archive_digest(archive):
     digest = hashlib.sha256()
     with archive.open("rb") as stream:
@@ -36,10 +52,9 @@ def install_package(root, environment, runner, archive, consumer):
     (store / "catalog.json").write_text(json.dumps(manifest), encoding="utf-8")
 
     handler = functools.partial(SimpleHTTPRequestHandler, directory=str(store))
-    with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
-        tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        tls.load_cert_chain(root / "server.crt", root / "server.key")
-        server.socket = tls.wrap_socket(server.socket, server_side=True)
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    tls.load_cert_chain(root / "server.crt", root / "server.key")
+    with CatalogServer(handler, tls) as server:
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
@@ -60,15 +75,15 @@ def index(client):
     tools = {}
     arguments = {}
     for _ in range(16):
-        result, _ = client.call("tools/list", arguments)
-        for tool in result["tools"]:
+        page, cursor = client.tool_page(arguments)
+        for tool in page:
             name = tool["name"]
             if name in tools:
                 raise RuntimeError(f"Tool discovery returned a duplicate descriptor for {name}")
             tools[name] = tool
-        if not result.get("nextCursor"):
+        if not cursor:
             return tools
-        arguments = {"cursor": result["nextCursor"]}
+        arguments = {"cursor": cursor}
     raise RuntimeError("Tool discovery exceeded the fixture page limit")
 
 

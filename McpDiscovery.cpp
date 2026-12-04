@@ -5,7 +5,10 @@
 
 #include <pipelang/json/DocumentWriter.hpp>
 
+#include <openssl/sha.h>
+
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <string>
 #include <vector>
@@ -18,7 +21,7 @@ using pipelang::model::ByteBuffer;
 constexpr std::size_t pageSize = 24;
 constexpr std::int64_t registryLimit = 256 << 10;
 constexpr std::int64_t replyLimit = 64 << 10;
-constexpr std::string_view cursorPrefix = "dockpipe-tools-v1:";
+constexpr std::string_view cursorVersion = "dockpipe-tools-v2:";
 
 struct Tool {
     std::string name;
@@ -26,7 +29,25 @@ struct Tool {
     bool core;
 };
 
-std::optional<std::size_t> parseCursor(std::string_view cursor) {
+std::string inventoryCursorPrefix(const ByteBuffer& registry, bool commands, bool environment) {
+    const auto& bytes = registry.values();
+    std::array<unsigned char, SHA256_DIGEST_LENGTH> digest{};
+    if (!SHA256(bytes.data(), bytes.size(), digest.data()))
+        return {};
+
+    constexpr std::string_view hex = "0123456789abcdef";
+    std::string prefix(cursorVersion);
+    for (const auto byte : digest) {
+        prefix += hex[byte >> 4];
+        prefix += hex[byte & 15];
+    }
+    prefix += commands ? '1' : '0';
+    prefix += environment ? '1' : '0';
+    prefix += ':';
+    return prefix;
+}
+
+std::optional<std::size_t> parseCursor(std::string_view cursor, std::string_view cursorPrefix) {
     if (cursor.empty())
         return 0;
     if (!cursor.starts_with(cursorPrefix))
@@ -48,17 +69,29 @@ pipeserve::HttpRequest restRequest(const pipeserve::HttpRequest& request, std::s
     return rest;
 }
 
-bool commandToolsEnabled(const pipeserve::HttpRequest& request, BearerRole role, const Dispatch& dispatch) {
+std::optional<bool> commandToolsEnabled(const pipeserve::HttpRequest& request, BearerRole role, const Dispatch& dispatch) {
     const Route route{Operation::ListCommands, "", ""};
     const auto reply = dispatch(route, role, std::nullopt, restRequest(request, "HEAD", "/api/v1/cli/commands"));
-    return reply.is_success() && reply.value().status == 200;
+    if (!reply.is_success())
+        return std::nullopt;
+
+    if (reply.value().status == 404)
+        return false;
+    if (reply.value().status == 200)
+        return true;
+    return std::nullopt;
 }
 
-bool environmentApplyEnabled(const pipeserve::HttpRequest& request, BearerRole role, const Dispatch& dispatch) {
+std::optional<bool> environmentApplyEnabled(const pipeserve::HttpRequest& request, BearerRole role, const Dispatch& dispatch) {
     const Route route{Operation::StartEnvironmentApply, "", ""};
     const auto reply = dispatch(route, role, std::nullopt, restRequest(request, "HEAD", "/api/v1/environment-applies"));
-    if (!reply.is_success() || reply.value().status != 405)
+    if (!reply.is_success())
+        return std::nullopt;
+
+    if (reply.value().status == 404)
         return false;
+    if (reply.value().status != 405)
+        return std::nullopt;
     const auto allow = reply.value().headers.tryGet("allow");
     return allow.has_value() && allow.value() == "POST";
 }
@@ -115,7 +148,7 @@ void writeTool(json::Reader& reader, json::DocumentWriter& writer, const Tool& t
 }
 
 pipeserve::HttpResponse page(json::Reader& reader, json::NodeHandle id, const std::vector<Tool>& tools, std::size_t offset,
-                             std::size_t count, bool modern) {
+                             std::size_t count, std::string_view cursorPrefix, bool modern) {
     json::DocumentValueWriter output(reader, replyLimit);
     auto& writer = output.writer();
     writer.beginObject();
@@ -146,31 +179,57 @@ pipeserve::HttpResponse page(json::Reader& reader, json::NodeHandle id, const st
 std::optional<pipeserve::HttpResponse> discoverTools(
     const pipeserve::HttpRequest& request, BearerRole role, const Dispatch& dispatch,
     json::Reader& reader, json::NodeHandle id, std::string_view cursor) {
-    const auto offset = parseCursor(cursor);
-    if (!offset)
+    const bool modern = modernMcpRequest(request);
+    const auto discoveryFailure = [&] {
+        return mcpRpcError(reader, id, modern ? 502 : 200, -32603, "DockPipe tool discovery failed");
+    };
+
+    if (!cursor.empty() && !cursor.starts_with(cursorVersion))
         return std::nullopt;
+
     const Route route{Operation::ListCapabilities, "", ""};
     const auto reply = dispatch(route, role, std::nullopt, restRequest(request, "GET", "/api/v1/capabilities"));
-    if (!reply.is_success() || reply.value().status != 200 || reply.value().contentType != "application/json")
-        return std::nullopt;
-    const auto registry = parseArray(reader, reply.value().body);
-    const auto builtin = parseArray(reader, ByteBuffer::FromUtf8(coreTools));
-    if (reader.kind(registry) != json::Kind::Array || reader.kind(builtin) != json::Kind::Array)
+    if (!reply.is_success() || reply.value().status != 200 || reply.value().contentType != "application/json" ||
+        reply.value().body.length() > registryLimit)
+        return discoveryFailure();
+
+    const auto commands = commandToolsEnabled(request, role, dispatch);
+    if (!commands)
+        return discoveryFailure();
+    const auto environment = environmentApplyEnabled(request, role, dispatch);
+    if (!environment)
+        return discoveryFailure();
+
+    const auto cursorPrefix = inventoryCursorPrefix(reply.value().body, *commands, *environment);
+    if (cursorPrefix.empty())
+        return discoveryFailure();
+    const auto offset = parseCursor(cursor, cursorPrefix);
+    if (!offset)
         return std::nullopt;
 
     std::vector<Tool> tools;
-    appendTools(reader, builtin, tools, true, commandToolsEnabled(request, role, dispatch),
-                environmentApplyEnabled(request, role, dispatch));
-    appendTools(reader, registry, tools, false, false, false);
+    try {
+        const auto registry = parseArray(reader, reply.value().body);
+        const auto builtin = parseArray(reader, ByteBuffer::FromUtf8(coreTools));
+        if (reader.kind(registry) != json::Kind::Array || reader.kind(builtin) != json::Kind::Array)
+            return discoveryFailure();
+
+        appendTools(reader, builtin, tools, true, *commands, *environment);
+        appendTools(reader, registry, tools, false, false, false);
+    } catch (const json::ReadFailure&) {
+        return discoveryFailure();
+    }
+
     std::ranges::sort(tools, {}, &Tool::name);
     if (*offset > tools.size())
         return std::nullopt;
+
     for (std::size_t count = std::min(pageSize, tools.size() - *offset);; count /= 2) {
         try {
-            return page(reader, id, tools, *offset, count, modernMcpRequest(request));
+            return page(reader, id, tools, *offset, count, cursorPrefix, modern);
         } catch (const json::ReadFailure&) {
             if (count < 2)
-                return std::nullopt;
+                return discoveryFailure();
         }
     }
 }

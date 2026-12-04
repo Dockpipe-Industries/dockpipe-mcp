@@ -165,7 +165,12 @@ std::optional<pipeserve::HttpResponse> writeReply(const McpWorkflowCall& call, c
             listField = "sections";
         if (listField) {
             const auto entries = reader.find(result, listField);
-            if (!entries || reader.kind(*entries) != json::Kind::Array)
+            if (!entries)
+                return std::nullopt;
+
+            const auto kind = reader.kind(*entries);
+            const bool emptyRunInventory = call.operation == Operation::ListRuns && kind == json::Kind::Null;
+            if (kind != json::Kind::Array && !emptyRunInventory)
                 return std::nullopt;
         } else if (!artifactList && !call.registryCapability && call.operation != Operation::EditDocument) {
             const char* identityField = "id";

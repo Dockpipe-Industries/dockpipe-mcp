@@ -38,12 +38,13 @@ elseif(DOCKPIPE_MCP_OPERATION STREQUAL "test")
     run_checked(120 "${CMAKE_CTEST_COMMAND}" --test-dir "${build_dir}" --build-config Release
         --output-on-failure --no-tests=error --timeout 30)
 elseif(DOCKPIPE_MCP_OPERATION STREQUAL "package")
-    run_checked(90 "${CMAKE_CPACK_COMMAND}" --config "${build_dir}/CPackConfig.cmake" -B "${build_dir}/package")
+    run_checked(90 "${CMAKE_CPACK_COMMAND}" --config "${build_dir}/CPackConfig.cmake" -C Release -B "${build_dir}/package")
+    file(STRINGS "${build_dir}/dockpipe-mcp-host-Release.path" host_executable LIMIT_COUNT 1)
     set(workflow_source "${build_dir}/workflow-package/dockpipe-mcp")
     set(workflow_workdir "${build_dir}/workflow-package/project")
     file(MAKE_DIRECTORY "${workflow_source}/assets/tooling/bin" "${workflow_workdir}")
     file(COPY "package/dockpipe-mcp/" "LICENSE" DESTINATION "${workflow_source}")
-    file(COPY "${build_dir}/dockpipe-mcp" DESTINATION "${workflow_source}/assets/tooling/bin")
+    file(COPY "${host_executable}" DESTINATION "${workflow_source}/assets/tooling/bin")
     run_checked(60 "$ENV{DOCKPIPE_BIN}" package compile workflow "${workflow_source}"
         --workdir "${workflow_workdir}" --force)
     run_checked(60 "${CMAKE_COMMAND}" -E env --unset=DOCKPIPE_WORKFLOW_DIR

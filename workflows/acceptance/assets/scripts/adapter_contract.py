@@ -26,6 +26,7 @@ import urllib.parse
 from mcp_contract import ContractFailure, PIPESERVE_RESPONSE_BYTES, ServiceClient, require
 
 WIRE_FIXTURE = Path(__file__).with_name("mcp_contract.py")
+MAX_LISTENER_LINE_BYTES = 4096
 CAPABILITIES = [
     "activity.read", "scope.read", "sessions.read", "workspaces.read", "catalog", "workflows.read", "workflows.run",
     "packages.read", "packages.catalog", "packages.install", "packages.remove", "packages.clone", "dependencies.review",
@@ -66,6 +67,36 @@ def create_certificates(root):
     return hashlib.sha256(certificate).hexdigest()
 
 
+def listener_address(stream, timeout):
+    deadline = time.monotonic() + timeout
+    line = bytearray()
+    while len(line) < MAX_LISTENER_LINE_BYTES:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+
+        ready, _, _ = select.select([stream], [], [], remaining)
+        if not ready:
+            break
+
+        chunk = os.read(stream.fileno(), MAX_LISTENER_LINE_BYTES - len(line))
+        if not chunk:
+            break
+
+        line.extend(chunk)
+        address, newline, _ = line.partition(b"\n")
+        if newline:
+            return address.decode("ascii").strip()
+
+    raise ValueError("expected a complete listener address within the startup deadline")
+
+
+def isolated_git_environment(environment):
+    isolated = {key: value for key, value in environment.items() if not key.startswith("GIT_")}
+    isolated.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+    return isolated
+
+
 @contextlib.contextmanager
 def listener(root, env, name, args, scheme):
     env = dict(env)
@@ -73,6 +104,7 @@ def listener(root, env, name, args, scheme):
         for key in ("DOCKPIPE_API_OPERATOR_TOKEN", "DOCKPIPE_API_TOKEN", "DOCKPIPE_MCP_OPERATOR_TOKEN"):
             env.pop(key, None)
     elif name == "dockpipe":
+        env = isolated_git_environment(env)
         env.pop("DOCKPIPE_MCP_TOKEN", None)
         env.pop("DOCKPIPE_MCP_OPERATOR_TOKEN", None)
 
@@ -84,19 +116,26 @@ def listener(root, env, name, args, scheme):
     diagnostics = root / f"{name}.stderr"
     with diagnostics.open("w+", encoding="utf-8") as log:
         process = subprocess.Popen(
-            args, cwd=root, env=env, stdout=subprocess.PIPE, stderr=log, text=True, start_new_session=True,
+            args, cwd=root, env=env, stdout=subprocess.PIPE, stderr=log, start_new_session=True,
         )
         try:
-            ready, _, _ = select.select([process.stdout], [], [], 45 if name == "packaged-adapter" else 12)
-            address = process.stdout.readline().strip() if ready else ""
-            url = urllib.parse.urlsplit(address)
-            if url.scheme != scheme or url.hostname != "127.0.0.1" or not url.port:
+            try:
+                address = listener_address(process.stdout, 45 if name == "packaged-adapter" else 12)
+                url = urllib.parse.urlsplit(address)
+                port = url.port
+                if (
+                    url.scheme != scheme or not port or url.netloc != f"127.0.0.1:{port}"
+                    or url.path or url.query or url.fragment
+                ):
+                    raise ValueError("expected a loopback listener origin")
+            except ValueError as error:
                 log.seek(0)
-                raise RuntimeError(f"{name} did not start a loopback listener\n{log.read()}")
+                raise RuntimeError(f"{name} did not start a loopback listener: {error}\n{log.read()}") from error
+
             if name == "dockpipe":
                 probe = ServiceClient(address, env["DOCKPIPE_API_TOKEN"], None, {}, False, address)
                 probe.request("GET", "/mcp", "runtime MCP boundary", expected_status=404)
-            yield address, url.port
+            yield address, port
         finally:
             if process.poll() is None:
                 os.killpg(process.pid, signal.SIGTERM)
@@ -272,9 +311,9 @@ access:
 
 def verify_git_conflict_review(origin, backend_origin, root, env):
     workspace = root / "workspace"
+    command_env = isolated_git_environment(env)
 
     def git(*arguments, expected=0):
-        command_env = dict(env, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
         result = subprocess.run(["git", *arguments], cwd=workspace, env=command_env,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=5)
         require(result.returncode == expected, f"Git fixture failed for {arguments}: {result.stdout!r}")

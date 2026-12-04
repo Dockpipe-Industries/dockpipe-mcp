@@ -13,8 +13,8 @@
 namespace dockpipe::mcp_http {
 
 inline constexpr std::string_view modernProtocolVersion = "2026-07-28";
-inline constexpr std::array<std::string_view, 5> supportedProtocolVersions{
-    modernProtocolVersion, "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05",
+inline constexpr std::array<std::string_view, 4> supportedProtocolVersions{
+    modernProtocolVersion, "2025-11-25", "2025-06-18", "2025-03-26",
 };
 
 bool modernMcpRequest(const pipeserve::HttpRequest& request);

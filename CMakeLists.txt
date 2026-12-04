@@ -65,6 +65,8 @@ if(DOCKPIPE_MCP_BUILD_HOST)
     target_compile_definitions(dockpipe_mcp_host PRIVATE DOCKPIPE_MCP_VERSION="${PROJECT_VERSION}")
     set_target_properties(dockpipe_mcp_host PROPERTIES OUTPUT_NAME dockpipe-mcp)
     target_link_libraries(dockpipe_mcp_host PRIVATE dockpipe_mcp_pipeserve Dockpipe::RestV1)
+    file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/dockpipe-mcp-host-$<CONFIG>.path"
+        CONTENT "$<TARGET_FILE:dockpipe_mcp_host>\n")
 endif()
 
 if(DOCKPIPE_MCP_BUILD_HOST)

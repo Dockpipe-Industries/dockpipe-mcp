@@ -1,5 +1,6 @@
 // Copyright DockPipe contributors. SPDX-License-Identifier: Apache-2.0
 #include "Application.hpp"
+#include "McpProtocol.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -164,13 +165,15 @@ void serveRoute() {
                         ByteBuffer::FromUtf8(R"([{"name":"dockpipe.fixture","description":"Fixture","input_schema":{"type":"object"}}])"),
                     });
                 case Operation::StartEnvironmentApply:
+                    require(request.path == "/api/v1/environment-applies", "environment apply changed its REST path");
                     if (request.method == "HEAD")
                         return Result<HttpResponse>::Success(HttpResponse{404, "application/json", {}});
-                    require(request.path == "/api/v1/environment-applies" && request.method == "POST" &&
+
+                    require(request.method == "POST" &&
                             decoded && decoded->revisionId == "environment-review" && decoded->approvalId == "approval",
                             "environment apply did not use the approved REST operation");
                     return Result<HttpResponse>::Success(HttpResponse{
-                        202, "application/json", ByteBuffer::FromUtf8(R"({"id":"environment-run","revision_id":"environment-review"})"),
+                        202, "application/json", ByteBuffer::FromUtf8(R"({"id":"environment-run","revision_id":"environment-review","started_at":"2026-01-01T00:00:00Z","status":"running"})"),
                     });
                 case Operation::EditDocument:
                     require(request.path == "/api/v1/workflow-documents" && request.method == "POST" &&
@@ -322,6 +325,15 @@ void serveRoute() {
             transport->output.decodeUtf8().find(R"("id":"session")") != std::string::npos &&
             transport->output.decodeUtf8().find(R"("protocolVersion":"2025-11-25")") != std::string::npos,
             "MCP initialization did not negotiate the standalone protocol");
+    require(request("POST", "/mcp", caller, "", "fixture", initialize,
+                    "Accept: Application/JSON;q=0.9, TEXT/EVENT-STREAM;Q=1.00\r\nContent-Type: Application/JSON ; charset=utf-8\r\n") == 200,
+            "MCP rejected case-insensitive media types or a positive quality weight");
+    for (const auto* quality : {"0", "0.000", "1.001", "0.0001", "invalid"}) {
+        const std::string headers = "Content-Type: application/json\r\nAccept: text/event-stream, application/json;q=" +
+                                    std::string(quality) + "\r\n";
+        require(request("POST", "/mcp", caller, "", "fixture", initialize, headers) == 400,
+                "MCP accepted a zero or invalid media quality weight");
+    }
     const std::string initializedHeaders = initializationHeaders + "MCP-Protocol-Version: 2025-11-25\r\n";
     require(request("POST", "/mcp", caller, "", "fixture",
                     R"({"jsonrpc":"2.0","method":"notifications/initialized"})", initializedHeaders) == 202,
@@ -535,7 +547,7 @@ void serveRoute() {
     require(request("POST", "/mcp", caller, "", "fixture",
                     R"({"jsonrpc":"2.0","id":25,"method":"tools/call","params":{"name":"dockpipe.environment.apply","arguments":{"revision_id":"environment-review","target":"local","approval_id":"approval","idempotency_key":"apply"}}})",
                     protocolHeaders) == 200 && calls == beforeRestTools + 2 &&
-            transport->output.decodeUtf8().find(R"("id":"environment-run")") != std::string::npos,
+            transport->output.decodeUtf8().find(R"("structuredContent":{"id":"environment-run","revision_id":"environment-review","started_at":"2026-01-01T00:00:00Z","status":"running"})") != std::string::npos,
             "environment apply did not return the monitored REST run");
     require(request("POST", "/mcp", caller, "", "fixture",
                     R"({"jsonrpc":"2.0","id":26,"method":"tools/call","params":{"name":"dockpipe.browser.action","arguments":{"id":"browser-fixture","command":{"kind":"capture"}}}})",
@@ -553,12 +565,35 @@ void serveRoute() {
 
 void strictRestBoundary() {
     const std::string caller = "fixture-caller-token-000000000000";
+    std::string registry = "[";
+    for (int index = 10; index < 50; ++index) {
+        if (index > 10)
+            registry += ',';
+        registry += R"({"name":"fixture.)" + std::to_string(index) + R"("})";
+    }
+    registry += ']';
+    bool registryUnavailable = false;
+    bool probeUnavailable = false;
+    bool nullRuns = false;
+
     Application app("fixture", BearerCredentials(caller),
-        [](const Route& route, BearerRole, const std::optional<WorkflowMutation>&, const HttpRequest&) {
-            if (route.operation == Operation::ListRuns)
-                return Result<HttpResponse>::Success(HttpResponse{
-                    200, "application/json", ByteBuffer::FromUtf8(R"({"runs":[]})"),
-                });
+        [&](const Route& route, BearerRole, const std::optional<WorkflowMutation>&, const HttpRequest&) {
+            if (route.operation == Operation::ListRuns) {
+                const auto body = nullRuns ? R"({"runs":null})" : R"({"runs":[]})";
+                return Result<HttpResponse>::Success(HttpResponse{200, "application/json", ByteBuffer::FromUtf8(body)});
+            }
+            if (route.operation == Operation::ListCapabilities) {
+                const int status = registryUnavailable ? 502 : 200;
+                return Result<HttpResponse>::Success(HttpResponse{status, "application/json", ByteBuffer::FromUtf8(registry)});
+            }
+            if (route.operation == Operation::ListCommands) {
+                if (probeUnavailable)
+                    return Result<HttpResponse>::Failure("command probe unavailable");
+                return Result<HttpResponse>::Success(HttpResponse{200, "application/json", {}});
+            }
+            if (route.operation == Operation::StartEnvironmentApply)
+                return Result<HttpResponse>::Success(HttpResponse{404, "application/json", {}});
+
             require(route.operation == Operation::ReadCapability, "unrecognized MCP request dispatched an unexpected operation");
             return Result<HttpResponse>::Success(HttpResponse{404, "application/json", {}});
         });
@@ -593,6 +628,13 @@ void strictRestBoundary() {
         R"({"jsonrpc":"2.0","id":33,"method":"tools/call","params":{"name":"dockpipe.run.list","_meta":{"progressToken":1}}})", "2025-06-18");
     require(withoutArguments.status == 200 && withoutArguments.body.decodeUtf8().find(R"("structuredContent":{"runs":[]})") != std::string::npos,
             "an argument-free tool call with MCP metadata was not forwarded to REST");
+    nullRuns = true;
+    const auto nullInventory = sendMcp("POST",
+        R"({"jsonrpc":"2.0","id":33,"method":"tools/call","params":{"name":"dockpipe.run.list"}})", "2025-06-18");
+    require(nullInventory.body.decodeUtf8().find(R"("structuredContent":{"runs":null})") != std::string::npos,
+            "a nullable empty run inventory did not match the published output schema");
+    nullRuns = false;
+
     const auto unknown = sendMcp("POST",
         R"({"jsonrpc":"2.0","id":34,"method":"tools/call","params":{"name":"dockpipe.missing","arguments":{}}})", "2025-06-18");
     require(unknown.status == 200 && unknown.body.decodeUtf8().find(R"("code":-32602)") != std::string::npos,
@@ -621,6 +663,45 @@ void strictRestBoundary() {
         R"({"jsonrpc":"2.0","id":37,"method":"ping","params":{}})", modern, "ping");
     require(missing.status == 400 && missing.body.decodeUtf8().find(R"("code":-32602)") != std::string::npos,
             "a request without modern metadata was accepted");
+    const auto invalidId = sendMcp("POST",
+        R"({"jsonrpc":"2.0","id":true,"method":"ping","params":{)" + requestMetadata + "}}", modern, "ping");
+    require(invalidId.status == 400 && invalidId.body.decodeUtf8().find(R"("code":-32600)") != std::string::npos &&
+            invalidId.body.decodeUtf8().find(R"("id":null)") != std::string::npos,
+            "MCP did not report the invalid request ID");
+    require(discoveryResponse.body.decodeUtf8().find("2024-11-05") == std::string::npos,
+            "the Streamable HTTP endpoint advertised a version requiring the SSE transport");
+
+    const auto listPage = [&](std::string_view cursor) {
+        const auto params = cursor.empty() ? "{}" : R"({"cursor":")" + std::string(cursor) + R"("})";
+        return sendMcp("POST", R"({"jsonrpc":"2.0","id":"page","method":"tools/list","params":)" + params + "}", "2025-11-25");
+    };
+    const auto firstPage = listPage({});
+    pipelang::json::Reader reader;
+    const auto document = reader.begin({65536, 32768, 32, 65536, 8192, 1 << 21});
+    reader.append(document, firstPage.body.values());
+    const auto result = reader.find(reader.complete(document), "result").value();
+    const auto cursor = dockpipe::mcp_http::mcpText(reader, result, "nextCursor").value();
+
+    probeUnavailable = true;
+    const auto failedProbe = listPage(cursor).body.decodeUtf8();
+    require(failedProbe.find(R"("code":-32603)") != std::string::npos && failedProbe.find(R"("id":"page")") != std::string::npos,
+            "a failed capability probe advanced the tool inventory");
+    probeUnavailable = false;
+    require(listPage(cursor).body.decodeUtf8().find(R"("tools":[)") != std::string::npos,
+            "discovery could not resume after a transient probe failure");
+
+    registryUnavailable = true;
+    const auto failedRegistry = listPage({}).body.decodeUtf8();
+    require(failedRegistry.find(R"("code":-32603)") != std::string::npos && failedRegistry.find(R"("id":"page")") != std::string::npos,
+            "a registry failure lost the request identity or reported a client error");
+    registryUnavailable = false;
+    registry.erase(1, registry.find(','));
+    require(listPage(cursor).body.decodeUtf8().find(R"("code":-32602)") != std::string::npos,
+            "discovery continued with a stale inventory cursor");
+    registry = "{";
+    require(listPage({}).body.decodeUtf8().find(R"("code":-32603)") != std::string::npos,
+            "malformed runtime registry data was reported as a client parse error");
+
     const auto unsupported = sendMcp("POST", discovery, "2027-01-01", "server/discover");
     require(unsupported.status == 400 && unsupported.body.decodeUtf8().find(R"("code":-32022)") != std::string::npos,
             "an unsupported protocol did not return the negotiation error");

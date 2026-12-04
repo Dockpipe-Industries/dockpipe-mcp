@@ -17,20 +17,62 @@ using pipelang::model::ByteBuffer;
 constexpr std::string_view protocolVersion = "2025-11-25";
 constexpr std::int64_t requestLimit = 16 << 10;
 
+std::string_view trimWhitespace(std::string_view value) {
+    const auto first = value.find_first_not_of(" \t");
+    if (first == std::string_view::npos)
+        return {};
+
+    return value.substr(first, value.find_last_not_of(" \t") - first + 1);
+}
+
+std::string_view takeToken(std::string_view& value, char delimiter) {
+    const auto end = value.find(delimiter);
+    const auto token = trimWhitespace(value.substr(0, end));
+    value = end == std::string_view::npos ? std::string_view{} : value.substr(end + 1);
+    return token;
+}
+
+bool equalsIgnoreCase(std::string_view value, std::string_view lowercase) {
+    return std::ranges::equal(value, lowercase, [](char actual, char expected) {
+        return (actual >= 'A' && actual <= 'Z' ? actual + ('a' - 'A') : actual) == expected;
+    });
+}
+
+bool positiveQuality(std::string_view value) {
+    if (value.empty() || (value.front() != '0' && value.front() != '1'))
+        return false;
+
+    const bool whole = value.front() == '1';
+    value.remove_prefix(1);
+    if (value.empty())
+        return whole;
+    if (value.front() != '.' || value.size() > 4)
+        return false;
+
+    value.remove_prefix(1);
+    bool positive = whole;
+    for (const char digit : value) {
+        if (digit < '0' || digit > '9' || (whole && digit != '0'))
+            return false;
+        positive = positive || digit != '0';
+    }
+    return positive;
+}
+
 bool accepts(std::string_view choices, std::string_view mediaType) {
     while (!choices.empty()) {
-        const auto separator = choices.find(',');
-        auto item = choices.substr(0, separator);
-        const auto first = item.find_first_not_of(" \t");
-        if (first != std::string_view::npos) {
-            item.remove_prefix(first);
-            item = item.substr(0, item.find_last_not_of(" \t") + 1);
-            if (item == mediaType)
-                return true;
+        auto item = takeToken(choices, ',');
+        if (!equalsIgnoreCase(takeToken(item, ';'), mediaType))
+            continue;
+
+        bool allowed = true;
+        while (!item.empty()) {
+            auto parameter = takeToken(item, ';');
+            if (equalsIgnoreCase(takeToken(parameter, '='), "q"))
+                allowed = allowed && positiveQuality(trimWhitespace(parameter));
         }
-        if (separator == std::string_view::npos)
-            break;
-        choices.remove_prefix(separator + 1);
+        if (allowed)
+            return true;
     }
     return false;
 }
@@ -109,7 +151,8 @@ bool acceptsMcpPost(const pipeserve::HttpRequest& request) {
     const auto contentType = request.headers.tryGet("content-type");
     const auto accept = request.headers.tryGet("accept");
     return request.method == "POST" && contentType.has_value() &&
-           std::string_view(contentType.value()).substr(0, contentType.value().find(';')) == "application/json" &&
+           equalsIgnoreCase(trimWhitespace(std::string_view(contentType.value()).substr(0, contentType.value().find(';'))),
+                            "application/json") &&
            accept.has_value() && accepts(accept.value(), "application/json") &&
            accepts(accept.value(), "text/event-stream");
 }
@@ -134,7 +177,7 @@ std::optional<pipeserve::HttpResponse> handleMcpLifecycle(
 
         const auto method = mcpText(reader, message, "method");
         const auto id = reader.find(message, "id");
-        if (!method)
+        if (!method || (id && !requestId(reader, id)))
             return mcpRpcError(reader, id, 400, -32600, "Invalid Request");
         if (auto error = validateProtocolMetadata(request, reader, message, id, *method))
             return error;
@@ -189,7 +232,7 @@ pipeserve::HttpResponse rejectUnhandledMcpRequest(const pipeserve::HttpRequest& 
             return mcpRpcError(reader, {}, 400, -32600, "Invalid Request");
         const auto id = reader.find(message, "id");
         const auto method = mcpText(reader, message, "method");
-        if (!method)
+        if (!method || (id && !requestId(reader, id)))
             return mcpRpcError(reader, id, 400, -32600, "Invalid Request");
         if (!id)
             return pipeserve::HttpResponse{202, "application/json", ByteBuffer{}};
