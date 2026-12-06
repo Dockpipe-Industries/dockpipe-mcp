@@ -36,7 +36,7 @@ std::string scalarString(json::Reader& reader, json::NodeHandle value) {
     return std::string(bytes.begin(), bytes.end());
 }
 
-pipeserve::HttpResponse writeEnvelope(json::Reader& reader, const McpWorkflowCall& call,
+HttpResponse writeEnvelope(json::Reader& reader, const McpWorkflowCall& call,
                                      std::string_view text, std::optional<json::NodeHandle> result,
                                      bool modern, std::string_view image = {}) {
     json::DocumentValueWriter output(reader, responseLimit);
@@ -88,10 +88,10 @@ pipeserve::HttpResponse writeEnvelope(json::Reader& reader, const McpWorkflowCal
     }
     writer.endObject();
     writer.endObject();
-    return pipeserve::HttpResponse{200, "application/json", ByteBuffer(output.finish())};
+    return HttpResponse{200, "application/json", ByteBuffer(output.finish())};
 }
 
-pipeserve::HttpResponse writeImageReply(json::Reader& reader, const McpWorkflowCall& call,
+HttpResponse writeImageReply(json::Reader& reader, const McpWorkflowCall& call,
                                            json::NodeHandle result, std::string_view field, bool modern) {
     json::DocumentValueWriter metadata(reader, responseLimit);
     auto& writer = metadata.writer();
@@ -117,7 +117,7 @@ pipeserve::HttpResponse writeImageReply(json::Reader& reader, const McpWorkflowC
     return writeEnvelope(reader, call, std::string(encoded.begin(), encoded.end()), reader.complete(document), modern, image);
 }
 
-std::optional<pipeserve::HttpResponse> writeReply(const McpWorkflowCall& call, const pipeserve::HttpResponse& reply,
+std::optional<HttpResponse> writeReply(const McpWorkflowCall& call, const HttpResponse& reply,
                                                   std::string_view imageField, bool modern) {
     if (reply.contentType != "application/json" || reply.body.length() > responseLimit)
         return std::nullopt;
@@ -253,8 +253,8 @@ ByteBuffer commandBody(const McpWorkflowCall& call) {
     return ByteBuffer(output.finish());
 }
 
-bool commandToolsEnabled(const pipeserve::HttpRequest& incoming, BearerRole role, const Dispatch& dispatch) {
-    pipeserve::HttpRequest support;
+bool commandToolsEnabled(const HttpRequest& incoming, BearerRole role, const Dispatch& dispatch) {
+    HttpRequest support;
     support.method = "HEAD";
     support.path = "/api/v1/cli/commands";
     support.peerFingerprint = incoming.peerFingerprint;
@@ -263,9 +263,9 @@ bool commandToolsEnabled(const pipeserve::HttpRequest& incoming, BearerRole role
     return enabled.is_success() && enabled.value().status == 200;
 }
 
-std::optional<std::string> capabilityImageField(const McpWorkflowCall& call, const pipeserve::HttpRequest& incoming,
+std::optional<std::string> capabilityImageField(const McpWorkflowCall& call, const HttpRequest& incoming,
                                                  BearerRole role, const Dispatch& dispatch) {
-    pipeserve::HttpRequest metadata;
+    HttpRequest metadata;
     metadata.method = "GET";
     metadata.path = "/api/v1/capabilities/" + call.capability;
     metadata.peerFingerprint = incoming.peerFingerprint;
@@ -325,9 +325,9 @@ ByteBuffer capabilityBody(const McpWorkflowCall& call) {
     return ByteBuffer(output.finish());
 }
 
-pipeserve::HttpRequest restRequest(const McpWorkflowCall& call, const pipeserve::HttpRequest& incoming,
+HttpRequest restRequest(const McpWorkflowCall& call, const HttpRequest& incoming,
                                   const Route& route, const std::optional<ByteBuffer>& original) {
-    pipeserve::HttpRequest rest;
+    HttpRequest rest;
     rest.method = mutation(call) || !call.capability.empty() ? "POST" : "GET";
     rest.path = "/api/v1/runs";
     rest.peerFingerprint = incoming.peerFingerprint;
@@ -390,8 +390,8 @@ pipeserve::HttpRequest restRequest(const McpWorkflowCall& call, const pipeserve:
 
 } // namespace
 
-std::optional<pipeserve::HttpResponse> tryMcpWorkflowCall(
-    const pipeserve::HttpRequest& request, BearerRole role, const Dispatch& dispatch) {
+std::optional<HttpResponse> tryMcpWorkflowCall(
+    const HttpRequest& request, BearerRole role, const Dispatch& dispatch) {
     if (!acceptsMcpPost(request) || !supportedMcpRequestVersion(request) || request.headers.containsKey("mcp-session-id"))
         return std::nullopt;
     McpWorkflowCallDecoder decoder(std::make_shared<Reader>());
@@ -421,7 +421,7 @@ std::optional<pipeserve::HttpResponse> tryMcpWorkflowCall(
 
     const auto query = call.operation == Operation::ReadRunEvents ? "after=" + std::to_string(call.after) : "";
     const Route route{call.operation, call.capability.empty() ? call.resource : call.capability, query};
-    pipeserve::HttpRequest rest;
+    HttpRequest rest;
     try {
         rest = restRequest(call, request, route, original);
     } catch (const json::ReadFailure&) {

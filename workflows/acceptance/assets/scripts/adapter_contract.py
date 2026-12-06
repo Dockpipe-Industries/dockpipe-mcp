@@ -14,6 +14,7 @@ from pathlib import Path
 import secrets
 import select
 import signal
+import socket
 import ssl
 import subprocess
 import sys
@@ -52,6 +53,7 @@ def create_certificates(root):
     for name, extensions in (
         ("server", "subjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth\n"),
         ("client", "extendedKeyUsage=clientAuth\n"),
+        ("unlisted-client", "extendedKeyUsage=clientAuth\n"),
     ):
         (root / f"{name}.ext").write_text(extensions, encoding="utf-8")
         openssl(
@@ -118,6 +120,7 @@ def listener(root, env, name, args, scheme):
         process = subprocess.Popen(
             args, cwd=root, env=env, stdout=subprocess.PIPE, stderr=log, start_new_session=True,
         )
+        forced_shutdown = False
         try:
             try:
                 address = listener_address(process.stdout, 45 if name == "packaged-adapter" else 12)
@@ -136,18 +139,40 @@ def listener(root, env, name, args, scheme):
                 probe = ServiceClient(address, env["DOCKPIPE_API_TOKEN"], None, {}, False, address)
                 probe.request("GET", "/mcp", "runtime MCP boundary", expected_status=404)
             yield address, port
+            if scheme == "https":
+                require(process.poll() is None, f"{name} exited before fixture shutdown")
+        except (ContractFailure, subprocess.CalledProcessError):
+            if scheme == "https":
+                log.seek(0)
+                diagnostic = log.read(4096).strip()
+                if diagnostic:
+                    print(f"{name} stderr:\n{diagnostic}", file=sys.stderr)
+            raise
         finally:
             if process.poll() is None:
                 os.killpg(process.pid, signal.SIGTERM)
             try:
                 process.wait(timeout=8)
             except subprocess.TimeoutExpired:
+                forced_shutdown = True
                 os.killpg(process.pid, signal.SIGKILL)
                 process.wait(timeout=5)
             process.stdout.close()
 
+        if scheme == "https":
+            require(not forced_shutdown, f"{name} did not stop after SIGTERM")
+            with socket.socket() as probe:
+                probe.settimeout(2)
+                try:
+                    probe.connect(("127.0.0.1", port))
+                except ConnectionRefusedError:
+                    pass
+                else:
+                    raise ContractFailure(f"{name} still accepts connections after shutdown")
 
-def verify_certificate_required(port, ca):
+
+def verify_peer_policy(port, root, caller):
+    ca = root / "ca.crt"
     client = http.client.HTTPSConnection(
         "127.0.0.1", port, context=ssl.create_default_context(cafile=ca), timeout=5,
     )
@@ -157,6 +182,16 @@ def verify_certificate_required(port, ca):
         raise RuntimeError(f"client without a certificate got HTTP {response.status}")
     except (ssl.SSLError, ConnectionError):
         pass
+    finally:
+        client.close()
+
+    tls = ssl.create_default_context(cafile=ca)
+    tls.load_cert_chain(root / "unlisted-client.crt", root / "unlisted-client.key")
+    client = http.client.HTTPSConnection("127.0.0.1", port, context=tls, timeout=5)
+    try:
+        client.request("GET", "/mcp", headers={"Authorization": f"Bearer {caller}"})
+        with client.getresponse() as response:
+            require(response.status == 403, f"unlisted client certificate got HTTP {response.status}")
     finally:
         client.close()
 
@@ -723,7 +758,7 @@ def run(dockpipe, host, root, chromium, page, full_media):
     tls = [str(root / name) for name in ("server.crt", "server.key", "ca.crt")]
     with listener(root, env, "dockpipe", backend, "http") as (backend_origin, port):
         with listener(root, env, "pipeserve", [host, *tls, fingerprint, str(port)], "https") as (origin, tls_port):
-            verify_certificate_required(tls_port, str(root / "ca.crt"))
+            verify_peer_policy(tls_port, root, env["DOCKPIPE_MCP_TOKEN"])
             for mode in ([], ["--preview-bounds"]):
                 subprocess.run(
                     [

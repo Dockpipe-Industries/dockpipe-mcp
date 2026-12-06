@@ -7,16 +7,20 @@
 namespace dockpipe::mcp_http {
 
 using pipelang::model::ByteBuffer;
-using Response = pipelang::model::Result<pipeserve::HttpResponse>;
+using Response = pipelang::model::Result<HttpResponse>;
 using rest::v1::TransferFailure;
 
 LoopbackDispatch::LoopbackDispatch(std::uint16_t servicePort, std::string callerToken)
-    : caller_(servicePort, std::move(callerToken)) {
+    : LoopbackDispatch(servicePort, std::move(callerToken), {}) {}
+
+LoopbackDispatch::LoopbackDispatch(
+    std::uint16_t servicePort, std::string callerToken, rest::v1::CancellationProbe cancellation)
+    : caller_(servicePort, std::move(callerToken)), cancellation_(cancellation) {
 }
 
 Response LoopbackDispatch::operator()(const Route&, BearerRole role,
                                       const std::optional<WorkflowMutation>&,
-                                      const pipeserve::HttpRequest& request) const {
+                                      const HttpRequest& request) const {
     if (role != BearerRole::Caller)
         return Response::Failure("a verified DockPipe bearer role is required");
 
@@ -29,16 +33,18 @@ Response LoopbackDispatch::operator()(const Route&, BearerRole role,
     }
 
     const auto& body = request.body.values();
-    auto transfer = caller_.Call(request.method, request.path, body, headers);
+    auto transfer = caller_.Call(request.method, request.path, body, headers, cancellation_);
+    if (transfer.failure == TransferFailure::Cancelled)
+        return Response::Cancelled("DockPipe REST transfer cancelled");
     if (transfer.failure != TransferFailure::None) {
         const char* error = transfer.failure == TransferFailure::ResponseTooLarge
             ? "{\"error\":\"DockPipe response exceeds PipeServe preview bounds\"}\n"
             : "{\"error\":\"the loopback DockPipe service is unavailable\"}\n";
-        return Response::Success(pipeserve::HttpResponse{502, "application/json", ByteBuffer::FromUtf8(error)});
+        return Response::Success(HttpResponse{502, "application/json", ByteBuffer::FromUtf8(error)});
     }
 
     auto& received = transfer.response;
-    pipeserve::HttpResponse response{
+    HttpResponse response{
         received.status, std::move(received.contentType), ByteBuffer(std::move(received.body)),
     };
     for (const auto& [name, value] : received.headers)

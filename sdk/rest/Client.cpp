@@ -114,6 +114,11 @@ bool appendHeader(CurlHeaders& headers, const std::string& field) {
     return true;
 }
 
+int checkCancellation(void* context, curl_off_t, curl_off_t, curl_off_t, curl_off_t) noexcept {
+    const auto& cancellation = *static_cast<CancellationProbe*>(context);
+    return cancellation.isRequested(cancellation.context) ? 1 : 0;
+}
+
 } // namespace
 
 Client::Client(std::uint16_t loopbackPort, std::string bearerToken)
@@ -126,17 +131,24 @@ Client::Client(std::uint16_t loopbackPort, std::string bearerToken)
 
 Transfer Client::Call(std::string_view method, std::string_view resource, std::span<const std::uint8_t> body,
                       const Headers& headers) const {
+    return Call(method, resource, body, headers, {});
+}
+
+Transfer Client::Call(std::string_view method, std::string_view resource, std::span<const std::uint8_t> body,
+                      const Headers& headers, CancellationProbe cancellation) const {
     if (!resource.starts_with("/api/v1/"))
         return {{}, TransferFailure::InvalidRequest};
-    return Send(method, resource, body, headers);
+    return Send(method, resource, body, headers, cancellation);
 }
 
 Transfer Client::Send(std::string_view method, std::string_view target, std::span<const std::uint8_t> bytes,
-                      const Headers& requestHeaders) const {
+                      const Headers& requestHeaders, CancellationProbe cancellation) const {
     if ((method != "POST" && method != "GET" && method != "HEAD" && method != "DELETE") ||
         target.find_first_of("\r\n ") != std::string_view::npos ||
         target.find('\0') != std::string_view::npos)
         return {{}, TransferFailure::InvalidRequest};
+    if (cancellation.isRequested && cancellation.isRequested(cancellation.context))
+        return {{}, TransferFailure::Cancelled};
     std::unique_ptr<CURL, decltype(&curl_easy_cleanup)> transfer(curl_easy_init(), curl_easy_cleanup);
     if (!transfer)
         return unavailable();
@@ -172,6 +184,11 @@ Transfer Client::Send(std::string_view method, std::string_view target, std::spa
         curl_easy_setopt(handle, CURLOPT_HEADERFUNCTION, receiveHeader) != CURLE_OK ||
         curl_easy_setopt(handle, CURLOPT_HEADERDATA, &reply) != CURLE_OK)
         return unavailable();
+    if (cancellation.isRequested &&
+        (curl_easy_setopt(handle, CURLOPT_NOPROGRESS, 0L) != CURLE_OK ||
+         curl_easy_setopt(handle, CURLOPT_XFERINFOFUNCTION, checkCancellation) != CURLE_OK ||
+         curl_easy_setopt(handle, CURLOPT_XFERINFODATA, &cancellation) != CURLE_OK))
+        return unavailable();
 
     if (method == "HEAD") {
         if (curl_easy_setopt(handle, CURLOPT_NOBODY, 1L) != CURLE_OK)
@@ -185,7 +202,10 @@ Transfer Client::Send(std::string_view method, std::string_view target, std::spa
 
     long status = 0;
     char* contentType = nullptr;
-    if (curl_easy_perform(handle) != CURLE_OK ||
+    const auto transferResult = curl_easy_perform(handle);
+    if (transferResult == CURLE_ABORTED_BY_CALLBACK && cancellation.isRequested)
+        return {{}, TransferFailure::Cancelled};
+    if (transferResult != CURLE_OK ||
         curl_easy_getinfo(handle, CURLINFO_RESPONSE_CODE, &status) != CURLE_OK ||
         curl_easy_getinfo(handle, CURLINFO_CONTENT_TYPE, &contentType) != CURLE_OK ||
         status < 200 || status > 599)

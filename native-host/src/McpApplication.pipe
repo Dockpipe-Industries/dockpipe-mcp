@@ -1,0 +1,33 @@
+// Copyright DockPipe contributors. SPDX-License-Identifier: Apache-2.0
+module Dockpipe.Mcp.Host;
+
+import PipeLang.Native;
+import PipeServe.Http;
+
+public Class McpApplication : IHttpApplication {
+    private const int MaximumReplyBytes = 73728;
+    private int runtimePort;
+    private int listenerPort;
+
+    public McpApplication(int runtimePort) {
+        this.runtimePort = runtimePort;
+    }
+
+    public void SetListenerPort(int port) {
+        listenerPort = port;
+    }
+
+    public async Task<Result<HttpResponse,string>> Handle(HttpRequest request, CancellationToken cancellation) {
+        var packet = DispatchPacket.Encode(listenerPort, request);
+        var dispatched = await Native.CallAsync(
+            "dockpipe_mcp_dispatch", NativePacket(runtimePort, packet), MaximumReplyBytes, cancellation);
+        if (dispatched.IsCancelled)
+            return Result<HttpResponse,string>.Cancelled("MCP dispatch cancelled");
+        if (!dispatched.IsSuccess)
+            return Result<HttpResponse,string>.Failure("MCP dispatch failed");
+
+        var reply = dispatched.Value;
+        var decoded = new DispatchPacket(reply.bytes);
+        return Result<HttpResponse,string>.Success(decoded.Decode(reply.scalar));
+    }
+}

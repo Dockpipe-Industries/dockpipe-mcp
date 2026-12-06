@@ -1,4 +1,5 @@
 // Copyright DockPipe contributors. SPDX-License-Identifier: Apache-2.0
+#include "LegacyPipeServeApplication.hpp"
 #include "LoopbackDispatch.hpp"
 #include "TlsTransport.hpp"
 
@@ -76,8 +77,8 @@ int main(int argc, char** argv) {
         const auto transport = std::make_shared<pipeserve::TlsTransport>(configuration);
         const auto authority = configuration.address + ":" + std::to_string(transport->port());
 
-        const auto application = std::make_shared<dockpipe::mcp_http::Application>(
-            authority, std::move(credentials), std::move(dispatch));
+        auto handler = dockpipe::mcp_http::Application(authority, std::move(credentials), std::move(dispatch));
+        const auto application = std::make_shared<dockpipe::mcp_http::LegacyPipeServeApplication>(std::move(handler));
         auto allowed = pipelang::model::List<std::string>::Empty();
         allowed.add(fingerprint);
         pipeserve::Server server(transport, application, allowed);

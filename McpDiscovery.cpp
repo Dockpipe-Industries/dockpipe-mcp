@@ -60,8 +60,8 @@ std::optional<std::size_t> parseCursor(std::string_view cursor, std::string_view
     return offset;
 }
 
-pipeserve::HttpRequest restRequest(const pipeserve::HttpRequest& request, std::string method, std::string path) {
-    pipeserve::HttpRequest rest;
+HttpRequest restRequest(const HttpRequest& request, std::string method, std::string path) {
+    HttpRequest rest;
     rest.method = std::move(method);
     rest.path = std::move(path);
     rest.peerFingerprint = request.peerFingerprint;
@@ -69,7 +69,7 @@ pipeserve::HttpRequest restRequest(const pipeserve::HttpRequest& request, std::s
     return rest;
 }
 
-std::optional<bool> commandToolsEnabled(const pipeserve::HttpRequest& request, BearerRole role, const Dispatch& dispatch) {
+std::optional<bool> commandToolsEnabled(const HttpRequest& request, BearerRole role, const Dispatch& dispatch) {
     const Route route{Operation::ListCommands, "", ""};
     const auto reply = dispatch(route, role, std::nullopt, restRequest(request, "HEAD", "/api/v1/cli/commands"));
     if (!reply.is_success())
@@ -82,7 +82,7 @@ std::optional<bool> commandToolsEnabled(const pipeserve::HttpRequest& request, B
     return std::nullopt;
 }
 
-std::optional<bool> environmentApplyEnabled(const pipeserve::HttpRequest& request, BearerRole role, const Dispatch& dispatch) {
+std::optional<bool> environmentApplyEnabled(const HttpRequest& request, BearerRole role, const Dispatch& dispatch) {
     const Route route{Operation::StartEnvironmentApply, "", ""};
     const auto reply = dispatch(route, role, std::nullopt, restRequest(request, "HEAD", "/api/v1/environment-applies"));
     if (!reply.is_success())
@@ -147,7 +147,7 @@ void writeTool(json::Reader& reader, json::DocumentWriter& writer, const Tool& t
     writer.endObject();
 }
 
-pipeserve::HttpResponse page(json::Reader& reader, json::NodeHandle id, const std::vector<Tool>& tools, std::size_t offset,
+HttpResponse page(json::Reader& reader, json::NodeHandle id, const std::vector<Tool>& tools, std::size_t offset,
                              std::size_t count, std::string_view cursorPrefix, bool modern) {
     json::DocumentValueWriter output(reader, replyLimit);
     auto& writer = output.writer();
@@ -171,13 +171,13 @@ pipeserve::HttpResponse page(json::Reader& reader, json::NodeHandle id, const st
     }
     writer.endObject();
     writer.endObject();
-    return pipeserve::HttpResponse{200, "application/json", ByteBuffer(output.finish())};
+    return HttpResponse{200, "application/json", ByteBuffer(output.finish())};
 }
 
 } // namespace
 
-std::optional<pipeserve::HttpResponse> discoverTools(
-    const pipeserve::HttpRequest& request, BearerRole role, const Dispatch& dispatch,
+std::optional<HttpResponse> discoverTools(
+    const HttpRequest& request, BearerRole role, const Dispatch& dispatch,
     json::Reader& reader, json::NodeHandle id, std::string_view cursor) {
     const bool modern = modernMcpRequest(request);
     const auto discoveryFailure = [&] {

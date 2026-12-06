@@ -4,7 +4,10 @@ project(DockpipeRest VERSION 1.0.0 LANGUAGES CXX)
 include(CMakePackageConfigHelpers)
 include(CTest)
 include(GNUInstallDirs)
-find_package(CURL 7.84 REQUIRED)
+if(NOT DOCKPIPE_REST_CURL_TARGET)
+    find_package(CURL 7.84 REQUIRED)
+    set(DOCKPIPE_REST_CURL_TARGET CURL::libcurl)
+endif()
 
 add_library(dockpipe_rest_v1 STATIC Client.cpp)
 add_library(Dockpipe::RestV1 ALIAS dockpipe_rest_v1)
@@ -13,7 +16,7 @@ target_include_directories(dockpipe_rest_v1 PUBLIC
     "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
     "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
 target_compile_features(dockpipe_rest_v1 PUBLIC cxx_std_20)
-target_link_libraries(dockpipe_rest_v1 PUBLIC CURL::libcurl)
+target_link_libraries(dockpipe_rest_v1 PUBLIC ${DOCKPIPE_REST_CURL_TARGET})
 
 if(BUILD_TESTING)
     add_executable(dockpipe_rest_v1_contract tests/ClientContract.cpp)
