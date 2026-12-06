@@ -50,8 +50,10 @@ installed inputs.
   the installed TLS provider manifest. Set `MCP_CURL_ARCHIVE`,
   `MCP_CURL_ARCHIVE_SHA256`, `MCP_CRYPTO_ARCHIVE`, and
   `MCP_CRYPTO_ARCHIVE_SHA256` to the static archives and their checksums.
-  The libcurl installation supplies the CMake configuration for its static
-  archive and headers.
+  The libcurl installation supplies the static target and headers through
+  its CMake package. The build searches the archive directory, its parent,
+  and `cmake/CURL` under the archive directory. For `lib/libcurl.a`, the
+  usual package location is `lib/cmake/CURL` in the same prefix.
 
 The native distribution and workflow package keep the launcher and
 `dockpipe-mcp-native` together. Use the launcher as

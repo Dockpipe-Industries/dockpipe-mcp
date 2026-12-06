@@ -1,5 +1,9 @@
 @PACKAGE_INIT@
 
 include(CMakeFindDependencyMacro)
-find_dependency(CURL 7.84 @DOCKPIPE_REST_CURL_FIND_MODE@)
-include("${CMAKE_CURRENT_LIST_DIR}/DockpipeRestTargets.cmake")
+find_dependency(CURL 7.84)
+if(NOT TARGET Dockpipe::RestV1)
+    include("${CMAKE_CURRENT_LIST_DIR}/DockpipeRestTargets.cmake")
+    # Consumers use the libcurl installation selected by find_dependency above.
+    set_property(TARGET Dockpipe::RestV1 PROPERTY INTERFACE_LINK_LIBRARIES CURL::libcurl)
+endif()
