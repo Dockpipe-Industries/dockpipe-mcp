@@ -12,6 +12,8 @@ import ssl
 import subprocess
 import threading
 
+from modern_contract import verify_clients
+
 
 class CatalogServer(ThreadingHTTPServer):
     def __init__(self, handler, tls):
@@ -108,7 +110,7 @@ def verify_inventory(fixture, root, runtime, archive):
     }), encoding="utf-8")
     runtime_args = [
         str(runtime), "workflow", "serve", "--workdir", str(workspace), "--capabilities-file", str(config),
-        "--allow-submitted-workflows", "--allow-cli-invocations",
+        "--allow-submitted-workflows", "--allow-cli-invocations", "--run-store", str(root / "run-state"),
     ]
     expected_file = Path(__file__).with_name("legacy-tool-descriptors.sha256.json")
     baseline = json.loads(expected_file.read_text(encoding="utf-8"))
@@ -125,12 +127,14 @@ def verify_inventory(fixture, root, runtime, archive):
             str(root / "server.crt"), str(root / "server.key"), str(root / "ca.crt"),
             fingerprint, str(port),
         ]
-        with fixture.listener(root, environment, "packaged-adapter", host_args, "https") as (origin, _):
+        with fixture.listener(root, environment, "packaged-adapter", host_args, "https") as (origin, tls_port):
+            fixture.verify_peer_policy(tls_port, root, caller)
             descriptors = index(fixture.ServiceClient(origin, caller, tls, {}, True, runtime_origin))
             standalone = {
                 name: hashlib.sha256(json.dumps(descriptor, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
                 for name, descriptor in descriptors.items()
             }
+            verify_clients(fixture, origin, runtime_origin, tls, caller, operator)
 
     missing = sorted(baseline.keys() - standalone.keys())
     extra = sorted(standalone.keys() - baseline.keys())

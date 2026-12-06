@@ -27,10 +27,15 @@ the verified archive. It launches the installed workflow by name from a fresh
 consumer project, initializes an MCP client, and checks all 129 tool descriptors
 against their legacy SHA-256 baselines.
 
-The two-client fixture starts the runtime and adapter as separate processes, checks
-that the runtime returns HTTP 404 for `/mcp`, and uses the runtime directly
-for operator approval. Set `DOCKPIPE_MCP_TEST_CHROMIUM` to a qualified system
-Chromium executable to include browser actions and PNG reconstruction.
+The two-client fixture starts the runtime and adapter as separate processes and
+checks that the runtime returns HTTP 404 for `/mcp`. Both adapter launch paths
+reject clients without a certificate and clients with a CA-signed but unlisted
+certificate. Both exercise per-request MCP with operator approval through the
+runtime, then check that the HTTPS listener closes after SIGTERM. Set
+`DOCKPIPE_MCP_TEST_CHROMIUM` to a qualified Chromium executable for the Linux
+x64 migration replay. The browser fixture checks a REST capture larger than
+the adapter response preview and reconstructs the original PNG from paged
+reads.
 
 Hosted Linux x64 acceptance builds the backend revision in
 `tooling/native-source.lock` through its own build workflow. It verifies and
