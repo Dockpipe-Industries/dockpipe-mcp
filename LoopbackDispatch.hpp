@@ -15,9 +15,9 @@ class LoopbackDispatch {
 public:
     LoopbackDispatch(std::uint16_t servicePort, std::string callerToken);
 
-    pipelang::model::Result<pipeserve::HttpResponse> operator()(
+    pipelang::model::Result<HttpResponse> operator()(
         const Route& route, BearerRole role, const std::optional<WorkflowMutation>& decoded,
-        const pipeserve::HttpRequest& request) const;
+        const HttpRequest& request) const;
 
 private:
     rest::v1::Client caller_;

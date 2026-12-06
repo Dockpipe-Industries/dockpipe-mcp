@@ -40,7 +40,7 @@ bool sameHeaderValue(std::string_view encoded, std::string_view expected) {
     return std::string_view(reinterpret_cast<const char*>(bytes.data()), static_cast<std::size_t>(size)) == expected;
 }
 
-pipeserve::HttpResponse writeError(json::Reader& reader, const std::optional<json::NodeHandle>& id,
+HttpResponse writeError(json::Reader& reader, const std::optional<json::NodeHandle>& id,
                                   int status, int code, std::string_view message, std::string_view unsupported = {}) {
     json::DocumentValueWriter output(reader, 2048);
     auto& writer = output.writer();
@@ -69,12 +69,12 @@ pipeserve::HttpResponse writeError(json::Reader& reader, const std::optional<jso
     }
     writer.endObject();
     writer.endObject();
-    return pipeserve::HttpResponse{status, "application/json", ByteBuffer(output.finish())};
+    return HttpResponse{status, "application/json", ByteBuffer(output.finish())};
 }
 
 } // namespace
 
-bool modernMcpRequest(const pipeserve::HttpRequest& request) {
+bool modernMcpRequest(const HttpRequest& request) {
     const auto version = request.headers.tryGet("mcp-protocol-version");
     return version.has_value() && version.value() == modernProtocolVersion;
 }
@@ -109,8 +109,8 @@ void writeSupportedVersions(json::DocumentWriter& writer) {
     writer.endArray();
 }
 
-std::optional<pipeserve::HttpResponse> validateProtocolMetadata(
-    const pipeserve::HttpRequest& request, json::Reader& reader, json::NodeHandle message,
+std::optional<HttpResponse> validateProtocolMetadata(
+    const HttpRequest& request, json::Reader& reader, json::NodeHandle message,
     const std::optional<json::NodeHandle>& id, std::string_view method) {
     const auto versionHeader = request.headers.tryGet("mcp-protocol-version");
     const auto methodHeader = request.headers.tryGet("mcp-method");
@@ -139,7 +139,7 @@ std::optional<pipeserve::HttpResponse> validateProtocolMetadata(
     return std::nullopt;
 }
 
-pipeserve::HttpResponse mcpRpcError(json::Reader& reader, const std::optional<json::NodeHandle>& id,
+HttpResponse mcpRpcError(json::Reader& reader, const std::optional<json::NodeHandle>& id,
                                   int status, int code, std::string_view message) {
     return writeError(reader, id, status, code, message);
 }

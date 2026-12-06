@@ -5,7 +5,7 @@
 
 namespace dockpipe::mcp_http {
 
-std::optional<pipeserve::HttpResponse> tryMcpWorkflowCall(
-    const pipeserve::HttpRequest& request, BearerRole role, const Dispatch& dispatch);
+std::optional<HttpResponse> tryMcpWorkflowCall(
+    const HttpRequest& request, BearerRole role, const Dispatch& dispatch);
 
 } // namespace dockpipe::mcp_http

@@ -7,7 +7,7 @@
 namespace dockpipe::mcp_http {
 
 using pipelang::model::ByteBuffer;
-using Response = pipelang::model::Result<pipeserve::HttpResponse>;
+using Response = pipelang::model::Result<HttpResponse>;
 using rest::v1::TransferFailure;
 
 LoopbackDispatch::LoopbackDispatch(std::uint16_t servicePort, std::string callerToken)
@@ -16,7 +16,7 @@ LoopbackDispatch::LoopbackDispatch(std::uint16_t servicePort, std::string caller
 
 Response LoopbackDispatch::operator()(const Route&, BearerRole role,
                                       const std::optional<WorkflowMutation>&,
-                                      const pipeserve::HttpRequest& request) const {
+                                      const HttpRequest& request) const {
     if (role != BearerRole::Caller)
         return Response::Failure("a verified DockPipe bearer role is required");
 
@@ -34,11 +34,11 @@ Response LoopbackDispatch::operator()(const Route&, BearerRole role,
         const char* error = transfer.failure == TransferFailure::ResponseTooLarge
             ? "{\"error\":\"DockPipe response exceeds PipeServe preview bounds\"}\n"
             : "{\"error\":\"the loopback DockPipe service is unavailable\"}\n";
-        return Response::Success(pipeserve::HttpResponse{502, "application/json", ByteBuffer::FromUtf8(error)});
+        return Response::Success(HttpResponse{502, "application/json", ByteBuffer::FromUtf8(error)});
     }
 
     auto& received = transfer.response;
-    pipeserve::HttpResponse response{
+    HttpResponse response{
         received.status, std::move(received.contentType), ByteBuffer(std::move(received.body)),
     };
     for (const auto& [name, value] : received.headers)

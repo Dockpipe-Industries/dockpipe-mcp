@@ -7,8 +7,8 @@
 
 namespace dockpipe::mcp_http {
 
-std::optional<pipeserve::HttpResponse> discoverTools(
-    const pipeserve::HttpRequest& request, BearerRole role, const Dispatch& dispatch,
+std::optional<HttpResponse> discoverTools(
+    const HttpRequest& request, BearerRole role, const Dispatch& dispatch,
     pipelang::json::Reader& reader, pipelang::json::NodeHandle id, std::string_view cursor);
 
 } // namespace dockpipe::mcp_http
