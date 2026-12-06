@@ -141,6 +141,13 @@ def listener(root, env, name, args, scheme):
             yield address, port
             if scheme == "https":
                 require(process.poll() is None, f"{name} exited before fixture shutdown")
+        except (ContractFailure, subprocess.CalledProcessError):
+            if scheme == "https":
+                log.seek(0)
+                diagnostic = log.read(4096).strip()
+                if diagnostic:
+                    print(f"{name} stderr:\n{diagnostic}", file=sys.stderr)
+            raise
         finally:
             if process.poll() is None:
                 os.killpg(process.pid, signal.SIGTERM)

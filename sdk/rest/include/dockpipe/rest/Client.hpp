@@ -24,11 +24,17 @@ enum class TransferFailure {
     InvalidRequest,
     Unavailable,
     ResponseTooLarge,
+    Cancelled,
 };
 
 struct Transfer {
     Response response;
     TransferFailure failure = TransferFailure::None;
+};
+
+struct CancellationProbe {
+    bool (*isRequested)(const void*) noexcept = nullptr;
+    const void* context = nullptr;
 };
 
 class Client {
@@ -38,10 +44,12 @@ public:
 
     Transfer Call(std::string_view method, std::string_view resource, std::span<const std::uint8_t> body,
                   const Headers& headers = {}) const;
+    Transfer Call(std::string_view method, std::string_view resource, std::span<const std::uint8_t> body,
+                  const Headers& headers, CancellationProbe cancellation) const;
 
 private:
     Transfer Send(std::string_view method, std::string_view target, std::span<const std::uint8_t> body,
-                  const Headers& headers) const;
+                  const Headers& headers, CancellationProbe cancellation) const;
 
     std::string baseUrl_;
     std::string authorization_;

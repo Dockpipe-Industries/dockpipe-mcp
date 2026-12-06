@@ -11,7 +11,11 @@ using Response = pipelang::model::Result<HttpResponse>;
 using rest::v1::TransferFailure;
 
 LoopbackDispatch::LoopbackDispatch(std::uint16_t servicePort, std::string callerToken)
-    : caller_(servicePort, std::move(callerToken)) {
+    : LoopbackDispatch(servicePort, std::move(callerToken), {}) {}
+
+LoopbackDispatch::LoopbackDispatch(
+    std::uint16_t servicePort, std::string callerToken, rest::v1::CancellationProbe cancellation)
+    : caller_(servicePort, std::move(callerToken)), cancellation_(cancellation) {
 }
 
 Response LoopbackDispatch::operator()(const Route&, BearerRole role,
@@ -29,7 +33,9 @@ Response LoopbackDispatch::operator()(const Route&, BearerRole role,
     }
 
     const auto& body = request.body.values();
-    auto transfer = caller_.Call(request.method, request.path, body, headers);
+    auto transfer = caller_.Call(request.method, request.path, body, headers, cancellation_);
+    if (transfer.failure == TransferFailure::Cancelled)
+        return Response::Cancelled("DockPipe REST transfer cancelled");
     if (transfer.failure != TransferFailure::None) {
         const char* error = transfer.failure == TransferFailure::ResponseTooLarge
             ? "{\"error\":\"DockPipe response exceeds PipeServe preview bounds\"}\n"

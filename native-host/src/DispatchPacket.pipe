@@ -1,0 +1,86 @@
+// Copyright DockPipe contributors. SPDX-License-Identifier: Apache-2.0
+module Dockpipe.Mcp.Host;
+
+import PipeServe.Http;
+
+public Class DispatchPacket {
+    private ByteBuffer response;
+    private int offset = 0;
+
+    public DispatchPacket(ByteBuffer response) {
+        this.response = response;
+    }
+
+    private static ByteBuffer EncodeLength(int length) {
+        var packet = ByteBuffer.Empty();
+        packet.Add(uint32.FromInt(length / 16777216));
+        packet.Add(uint32.FromInt((length / 65536) % 256));
+        packet.Add(uint32.FromInt((length / 256) % 256));
+        packet.Add(uint32.FromInt(length % 256));
+        return packet;
+    }
+
+    private static ByteBuffer EncodeText(string text) {
+        var field = ByteBuffer.FromUtf8(text);
+        var encoded = EncodeLength(field.Length);
+        encoded.Append(field);
+        return encoded;
+    }
+
+    public static ByteBuffer Encode(int listenerPort, HttpRequest request) {
+        var packet = EncodeLength(listenerPort);
+        packet.Append(EncodeText(request.method));
+        packet.Append(EncodeText(request.path));
+        packet.Append(EncodeText(request.peerFingerprint));
+        packet.Append(EncodeLength(request.headers.Count));
+        foreach (KeyValuePair<string,string> header in request.headers) {
+            packet.Append(EncodeText(header.Key));
+            packet.Append(EncodeText(header.Value));
+        }
+        packet.Append(EncodeLength(request.body.Length));
+        packet.Append(request.body);
+        return packet;
+    }
+
+    public int ReadLength() {
+        if (response.Length - offset < 4)
+            throw Error("truncated MCP response packet");
+
+        int length = 0;
+        for (int index = 0; index < 4; index = index + 1)
+            length = (length * 256) + int.FromUInt32(response.At(offset + index));
+        offset = offset + 4;
+        return length;
+    }
+
+    private ByteBuffer ReadBytes() {
+        int length = ReadLength();
+        if (length > response.Length - offset)
+            throw Error("truncated MCP response packet field");
+
+        var bytes = response.Slice(offset, length);
+        offset = offset + length;
+        return bytes;
+    }
+
+    public string ReadText() => ReadBytes().DecodeUtf8();
+
+    public HttpResponse Decode(int status) {
+        string contentType = ReadText();
+        int count = ReadLength();
+        if (count > HttpLimits.MaximumHeaderCount)
+            throw Error("too many MCP response headers");
+
+        var headers = Dictionary<string,string>.Empty();
+        for (int index = 0; index < count; index = index + 1) {
+            string name = ReadText();
+            string value = ReadText();
+            headers.Add(name, value);
+        }
+
+        var body = ReadBytes();
+        if (offset != response.Length)
+            throw Error("trailing bytes in the MCP response packet");
+        return HttpResponse(status, contentType, body, headers);
+    }
+}

@@ -1,0 +1,54 @@
+// Copyright DockPipe contributors. SPDX-License-Identifier: Apache-2.0
+module Dockpipe.Mcp.Host;
+
+import PipeLang.Native;
+import PipeLang.Networking;
+import PipeLang.Tls;
+import PipeServe.Hosting.Native;
+
+public Class McpHost {
+    private const int Loopback = 2130706433;
+    private const int MaximumSettingsBytes = 20480;
+    private const int MaximumPemBytes = 262144;
+
+    public static async Task<Result<void,string>> Run(CancellationToken cancellation) {
+        var configured = await Native.CallAsync(
+            "dockpipe_mcp_configuration", NativePacket(0, ByteBuffer.Empty()), MaximumSettingsBytes, cancellation);
+        if (configured.IsCancelled)
+            return Result<void,string>.Success();
+        if (!configured.IsSuccess)
+            return Result<void,string>.Failure("invalid MCP host settings or caller credential");
+
+        var settings = new DispatchPacket(configured.Value.bytes);
+        var certificate = try File.ReadBytes(settings.ReadText(), MaximumPemBytes, cancellation);
+        var key = try File.ReadBytes(settings.ReadText(), MaximumPemBytes, cancellation);
+        var trust = try File.ReadBytes(settings.ReadText(), MaximumPemBytes, cancellation);
+        var fingerprint = settings.ReadText();
+        var listenerPort = settings.ReadLength();
+        var credentials = TlsCredentials(trust, certificate, key);
+        var application = new McpApplication(configured.Value.scalar);
+
+        var listener = try TlsHost.Open(
+            Loopback, listenerPort, credentials, TlsKeyExchange.Compatible, application, [fingerprint], cancellation);
+        try {
+            application.SetListenerPort(listener.Port());
+            var ready = await Native.CallAsync(
+                "dockpipe_mcp_ready", NativePacket(listener.Port(), ByteBuffer.Empty()), 0, cancellation);
+            if (ready.IsCancelled)
+                return Result<void,string>.Success();
+            if (!ready.IsSuccess)
+                return Result<void,string>.Failure("could not publish MCP listener readiness");
+
+            while (!cancellation.IsCancellationRequested) {
+                var request = await listener.ProcessNext(cancellation);
+                if (request.IsCancelled)
+                    return Result<void,string>.Success();
+            }
+        } finally {
+            var closed = listener.Close();
+            if (!closed.IsSuccess)
+                throw Error("MCP listener cleanup failed");
+        }
+        return Result<void,string>.Success();
+    }
+}

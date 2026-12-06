@@ -14,6 +14,7 @@ namespace dockpipe::mcp_http {
 class LoopbackDispatch {
 public:
     LoopbackDispatch(std::uint16_t servicePort, std::string callerToken);
+    LoopbackDispatch(std::uint16_t servicePort, std::string callerToken, rest::v1::CancellationProbe cancellation);
 
     pipelang::model::Result<HttpResponse> operator()(
         const Route& route, BearerRole role, const std::optional<WorkflowMutation>& decoded,
@@ -21,6 +22,7 @@ public:
 
 private:
     rest::v1::Client caller_;
+    rest::v1::CancellationProbe cancellation_;
 };
 
 } // namespace dockpipe::mcp_http

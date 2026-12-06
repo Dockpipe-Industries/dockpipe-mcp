@@ -19,6 +19,16 @@ int main() {
         return 1;
     }
 
+    const bool stopped = true;
+    const auto cancelled = client.Call("GET", "/api/v1/runs", {}, {}, {
+        [](const void* context) noexcept { return *static_cast<const bool*>(context); },
+        &stopped,
+    });
+    if (cancelled.failure != TransferFailure::Cancelled) {
+        std::cerr << "The REST SDK admitted a cancelled request\n";
+        return 1;
+    }
+
     try {
         const Client invalid(1, "token\r\nAuthorization: injected");
     } catch (const std::invalid_argument&) {
