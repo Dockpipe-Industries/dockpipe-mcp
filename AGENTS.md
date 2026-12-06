@@ -20,3 +20,5 @@ Use ignored `.agents/` for temporary notes, artifacts, and experiments.
 Use the checkout's DockPipe workflows for check, build, test, package, and
 promotion validation. Follow [validation](docs/agents/validation.md). Preserve
 unrelated changes. Report the exact checks and native platforms exercised.
+
+For dependent GitHub pull requests, use `dorkpipe-github-pr-stacks` ([the curated stack skill](https://github.com/Dockpipe-Industries/dorkpipe/tree/51818d8d13ff3409af033f74ac57b085675a3027/packages/dorkpipe/resolvers/dorkpipe/assets/skills/dorkpipe-github-pr-stacks)) to verify the native stack, number PR titles, and check the landing branch.

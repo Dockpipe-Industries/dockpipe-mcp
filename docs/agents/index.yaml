@@ -8,3 +8,6 @@ routes:
     read: [SECURITY.md, docs/agents/architecture.md, docs/agents/validation.md]
   - task: pipelang-or-pipeserve-port
     read: [docs/agents/architecture.md, docs/agents/validation.md]
+  - task: dependent-github-pull-requests
+    read: [AGENTS.md]
+    skills: [dorkpipe-github-pr-stacks]
