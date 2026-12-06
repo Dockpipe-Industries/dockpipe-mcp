@@ -43,14 +43,15 @@ installed inputs.
 
 - `PIPESERVE_PREFIX` and `PIPESERVE_HOST_SHA256` select the host source
   library and its installed `library.json`.
-- `PIPELANG_LINK_SDK` and `PIPELANG_LINK_SDK_SHA256` select the installed
-  `link-sdk.json`. Set `PIPELANG_LLC` and `PIPELANG_LINKER` to absolute
-  executable paths.
+- Set `PIPELANG_LINK_SDK` to the installed directory containing
+  `link-sdk.json` and `PIPELANG_LINK_SDK_SHA256` to the manifest's SHA-256.
+  Set `PIPELANG_LLC` and `PIPELANG_LINKER` to absolute executable paths.
 - `PIPESERVE_NATIVE_PROVIDER` and `PIPESERVE_NATIVE_PROVIDER_SHA256` select
   the installed TLS provider manifest. Set `MCP_CURL_ARCHIVE`,
   `MCP_CURL_ARCHIVE_SHA256`, `MCP_CRYPTO_ARCHIVE`, and
   `MCP_CRYPTO_ARCHIVE_SHA256` to the static archives and their checksums.
-  Configure CMake to find that same libcurl install.
+  The libcurl installation supplies the CMake configuration for its static
+  archive and headers.
 
 The native distribution and workflow package keep the launcher and
 `dockpipe-mcp-native` together. Use the launcher as

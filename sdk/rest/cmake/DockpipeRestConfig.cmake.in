@@ -1,5 +1,5 @@
 @PACKAGE_INIT@
 
 include(CMakeFindDependencyMacro)
-find_dependency(CURL 7.84)
+find_dependency(CURL 7.84 @DOCKPIPE_REST_CURL_FIND_MODE@)
 include("${CMAKE_CURRENT_LIST_DIR}/DockpipeRestTargets.cmake")

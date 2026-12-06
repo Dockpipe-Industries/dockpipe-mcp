@@ -35,7 +35,7 @@ add_custom_command(
         --host-library "${PIPESERVE_PREFIX}/share/pipeserve/host" --host-sha256 "${PIPESERVE_HOST_SHA256}"
         --provider "${PIPESERVE_NATIVE_PROVIDER}" --provider-sha256 "${PIPESERVE_NATIVE_PROVIDER_SHA256}"
         --curl "${MCP_CURL_ARCHIVE}" --curl-sha256 "${MCP_CURL_ARCHIVE_SHA256}"
-        --curl-build-target "$<TARGET_FILE:CURL::libcurl>"
+        --curl-build-target "$<TARGET_FILE:${DOCKPIPE_REST_CURL_TARGET}>"
         --crypto "${MCP_CRYPTO_ARCHIVE}" --crypto-sha256 "${MCP_CRYPTO_ARCHIVE_SHA256}"
         --application "$<TARGET_FILE:dockpipe_mcp_pipeserve>"
         --dispatch "$<TARGET_FILE:dockpipe_mcp_native_dispatch>"
