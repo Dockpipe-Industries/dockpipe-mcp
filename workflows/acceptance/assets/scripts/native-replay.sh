@@ -35,15 +35,15 @@ case "$manifest_pin" in
 esac
 
 (
-    cd "$bundle"
-    printf '%s  manifest.sha256\n' "$manifest_pin" | sha256sum --check --strict --status
+    cd "$bundle" &&
+    printf '%s  manifest.sha256\n' "$manifest_pin" | sha256sum --check --strict --status &&
     awk '
         BEGIN {
             split("native-build fixtures/McpFixture fixtures/McpReplay fixtures/CatalogPeer fixtures/BrowserPeer fixtures/FixtureRegistry fixtures/FixtureCli", paths)
         }
         NF != 2 || length($1) != 64 || $1 ~ /[^0-9a-f]/ || $2 != paths[NR] { exit 1 }
         END { if (NR != 7) exit 1 }
-    ' manifest.sha256
+    ' manifest.sha256 &&
     sha256sum --check --strict --status manifest.sha256
 ) || { printf 'Invalid MCP replay bundle or checksum manifest\n' >&2; exit 1; }
 
