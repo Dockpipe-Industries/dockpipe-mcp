@@ -90,8 +90,8 @@ public Class FixtureBrowser {
     }
 
     private Result<void,string> VerifyViewport(string id, CancellationToken token) {
-        string resize = try Command(id, "{\"kind\":\"viewport-resize\",\"width\":640,\"height\":480}");
-        string read = try Command(id, "{\"kind\":\"viewport\"}");
+        string resize = try Command(id, new BrowserCommand { Kind = "viewport-resize", Width = 640, Height = 480 }, token);
+        string read = try Command(id, new BrowserCommand { Kind = "viewport" }, token);
         int document = try json.Open();
         try {
             var resized = try wire.Tool(document, Action, resize, token);
@@ -113,7 +113,7 @@ public Class FixtureBrowser {
 
     private Result<void,string> Navigate(string id, CancellationToken token) {
         string next = address + "/no-capture";
-        string go = try Command(id, "{\"kind\":\"navigation-go\",\"address\":" + (try FixtureJson.Quote(next)) + "}");
+        string go = try Command(id, new BrowserCommand { Kind = "navigation-go", Address = next }, token);
         int document = try json.Open();
         try {
             var navigated = try wire.Tool(document, Action, go, token);
@@ -126,7 +126,7 @@ public Class FixtureBrowser {
             json.Close(document);
         }
 
-        string capture = try Command(id, "{\"kind\":\"navigate\",\"address\":" + (try FixtureJson.Quote(address)) + "}");
+        string capture = try Command(id, new BrowserCommand { Kind = "navigate", Address = address }, token);
         int captureDocument = try json.Open();
         try {
             var result = try wire.Call(captureDocument, Action, capture, token);
@@ -162,7 +162,7 @@ public Class FixtureBrowser {
     }
 
     private Result<void,string> WaitForControl(string id, string name, CancellationToken token) {
-        string command = try Command(id, "{\"kind\":\"snapshot-controls\"}");
+        string command = try Command(id, new BrowserCommand { Kind = "snapshot-controls" }, token);
         var deadline = Tcp.DeadlineAfter(3000);
         while (Tcp.DeadlineAfter(1).deadline < deadline.deadline) {
             int document = try json.Open();
@@ -186,11 +186,13 @@ public Class FixtureBrowser {
     }
 
     private Result<void,string> ClickFilteredControl(string id, CancellationToken token) {
-        string request = try Command(id, "{\"kind\":\"snapshot-controls\",\"snapshot_filter\":{\"role\":\"button\","
-            + "\"name_contains\":\"FIXTURE CONTROL\",\"limit\":1}}");
+        string request = try Command(id, new BrowserCommand {
+            Kind = "snapshot-controls",
+            SnapshotFilter = BrowserSnapshotFilter("button", "FIXTURE CONTROL", 1)
+        }, token);
         int document = try json.Open();
-        string snapshotId = "";
-        string elementRef = "";
+        int snapshotId = 0;
+        int elementRef = 0;
         try {
             var mcp = try wire.Tool(document, Action, request, token);
             var viewSnapshot = try json.Member(mcp, "snapshot");
@@ -204,9 +206,9 @@ public Class FixtureBrowser {
                 var retained = try json.Member(rest, "snapshot");
                 var controls = try json.Member(retained, "elements");
                 try json.Match(elements, controls, "filtered accessibility controls", token);
-                snapshotId = (try json.Render(try json.Member(retained, "id"), token)).DecodeUtf8();
-                elementRef = (try json.Render(try json.Member(try reader.At(controls, 0), "ref"), token)).DecodeUtf8();
-                if (snapshotId == (try json.Render(try json.Member(viewSnapshot, "id"), token)).DecodeUtf8())
+                snapshotId = try reader.Int64Value(try json.Member(retained, "id"));
+                elementRef = try reader.Int64Value(try json.Member(try reader.At(controls, 0), "ref"));
+                if (snapshotId == (try reader.Int64Value(try json.Member(viewSnapshot, "id"))))
                     return Result<void,string>.Failure("filtered snapshots reused an identity");
             } finally {
                 json.Close(restDocument);
@@ -215,8 +217,11 @@ public Class FixtureBrowser {
             json.Close(document);
         }
 
-        string click = try Command(id, "{\"kind\":\"element-click\",\"snapshot_id\":" + snapshotId
-            + ",\"element_ref\":" + elementRef + "}");
+        string click = try Command(id, new BrowserCommand {
+            Kind = "element-click",
+            SnapshotId = snapshotId,
+            ElementRef = elementRef
+        }, token);
         int clickDocument = try json.Open();
         try {
             var result = try wire.Tool(clickDocument, Action, click, token);
@@ -229,7 +234,7 @@ public Class FixtureBrowser {
     }
 
     private Result<void,string> FindAndStop(string id, CancellationToken token) {
-        string find = try Command(id, "{\"kind\":\"find\",\"find\":{\"text\":\"Fixture activated\"}}");
+        string find = try Command(id, new BrowserCommand { Kind = "find", Find = BrowserFind("Fixture activated") }, token);
         int document = try json.Open();
         try {
             var found = try wire.Tool(document, Action, find, token);
@@ -240,7 +245,7 @@ public Class FixtureBrowser {
             json.Close(document);
         }
 
-        string stop = try Command(id, "{\"kind\":\"navigation-stop\"}");
+        string stop = try Command(id, new BrowserCommand { Kind = "navigation-stop" }, token);
         int stoppedDocument = try json.Open();
         try {
             var stopped = try wire.Tool(stoppedDocument, Action, stop, token);
@@ -277,8 +282,16 @@ public Class FixtureBrowser {
         }
     }
 
-    private static Result<string,string> Command(string id, string arguments)
-        => Result<string,string>.Success("{\"id\":" + (try FixtureJson.Quote(id)) + ",\"command\":" + arguments + "}");
+    private Result<string,string> Command(string id, BrowserCommand command, CancellationToken token) {
+        var output = Json.CreateValueOutput(reader, 4096);
+        try {
+            var codec = new BrowserActionRequestJsonCodec(reader, output);
+            var encoded = try codec.Encode(BrowserActionRequest(id, command), false, token);
+            return Result<string,string>.Success(encoded.DecodeUtf8());
+        } finally {
+            Json.ReleaseValueOutput(output);
+        }
+    }
 
     private Result<bool,string> Nonempty(JsonNode node, string name) {
         var field = try reader.FindMember(node, name);
