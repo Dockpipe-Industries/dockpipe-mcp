@@ -43,6 +43,7 @@ elseif(DOCKPIPE_MCP_OPERATION STREQUAL "package")
     set(workflow_source "${build_dir}/workflow-package/dockpipe-mcp")
     set(workflow_workdir "${build_dir}/workflow-package/project")
     file(MAKE_DIRECTORY "${workflow_source}/assets/tooling/bin" "${workflow_workdir}")
+    file(REMOVE "${workflow_source}/launch.py")
     file(COPY "package/dockpipe-mcp/" "LICENSE" DESTINATION "${workflow_source}")
     file(COPY "${host_executable}" DESTINATION "${workflow_source}/assets/tooling/bin")
     run_checked(60 "$ENV{DOCKPIPE_BIN}" package compile workflow "${workflow_source}"

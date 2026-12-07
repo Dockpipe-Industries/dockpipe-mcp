@@ -177,7 +177,7 @@ void serveRoute() {
                     });
                 case Operation::EditDocument:
                     require(request.path == "/api/v1/workflow-documents" && request.method == "POST" &&
-                            request.body.decodeUtf8() == R"({"source":"name: edited","edits":[]})",
+                            request.body.decodeUtf8() == R"({ "source" : "name: \"edited}\"", "edits" : [] })",
                             "workflow document editing changed the original arguments");
                     return Result<HttpResponse>::Success(HttpResponse{
                         200, "application/json", ByteBuffer::FromUtf8(R"({"source":"name: edited","document":{}})"),
@@ -540,7 +540,7 @@ void serveRoute() {
 
     const int beforeRestTools = calls;
     require(request("POST", "/mcp", caller, "", "fixture",
-                    R"({"jsonrpc":"2.0","id":24,"method":"tools/call","params":{"name":"dockpipe.workflow.document.edit","arguments":{"source":"name: edited","edits":[]}}})",
+                    R"({"jsonrpc":"2.0","id":24,"method":"tools/call","params":{"name":"dockpipe.workflow.document.edit","arguments" : { "source" : "name: \"edited}\"", "edits" : [] }}})",
                     protocolHeaders) == 200 && calls == beforeRestTools + 1 &&
             transport->output.decodeUtf8().find(R"("structuredContent":{"document":{},"source":"name: edited"})") != std::string::npos,
             "document editing did not return the REST result");

@@ -19,20 +19,39 @@ The native route suite and independent two-client runtime acceptance are
 separate qualification requirements.
 
 Run `workflows/acceptance/config.yml` with the absolute paths
-`DOCKPIPE_MCP_RUNTIME_BIN`, `DOCKPIPE_MCP_HOST_BIN`, and
-`DOCKPIPE_MCP_WORKFLOW_ARCHIVE`. Keep the archive’s `.sha256` sidecar beside
-it and set `DOCKPIPE_BIN` to the pinned workflow runner. The inventory fixture
-starts an isolated HTTPS catalog and uses the candidate runtime CLI to install
-the verified archive. It launches the installed workflow by name from a fresh
-consumer project, initializes an MCP client, and checks all 129 tool descriptors
-against their legacy SHA-256 baselines.
+`DOCKPIPE_MCP_RUNTIME_BIN`, `DOCKPIPE_MCP_HOST_BIN`,
+`DOCKPIPE_MCP_WORKFLOW_ARCHIVE`, and `DOCKPIPE_MCP_TEST_CHROMIUM`.
+Select the browser executable from a runtime-supported installation path.
+Keep the workflow archive’s `.sha256` sidecar beside it.
 
-The two-client fixture starts the runtime and adapter as separate processes, checks
-that the runtime returns HTTP 404 for `/mcp`, and uses the runtime directly
-for operator approval. Set `DOCKPIPE_MCP_TEST_CHROMIUM` to a qualified system
-Chromium executable to include browser actions and PNG reconstruction.
+Build the compiled replay through `workflows/acceptance/replay-build/config.yml`.
+In CI, the build verifies the PipeLang and PipeServe source revisions in
+`tooling/native-source.lock` before building the runner and native client
+dependencies. The MCP-owned fixture sources live under `workflows/acceptance`.
+The generic build driver comes from [PipeServe #27](https://github.com/Dockpipe-Industries/pipeserve/pull/27).
+The build emits `DOCKPIPE_MCP_REPLAY_BUNDLE` and
+`DOCKPIPE_MCP_REPLAY_MANIFEST_SHA256` into the CI environment.
 
-Hosted Linux x64 acceptance builds the backend revision in
-`tooling/native-source.lock` through its own build workflow. It verifies and
-extracts the compiled workflow package for acceptance. The packaging workflow
-also invokes the package by name with `--version` through the Dockpipe runner.
+For local replay, set those two inputs to an explicitly selected bundle and its
+verified manifest SHA-256. Put the compiled `native-build` driver at the bundle
+root and the six fixture executables under `fixtures/`. The checksum inventory
+is generated from the bundle root.
+
+```sh
+sha256sum native-build fixtures/McpFixture fixtures/McpReplay fixtures/CatalogPeer \
+  fixtures/BrowserPeer fixtures/FixtureRegistry fixtures/FixtureCli > manifest.sha256
+```
+
+The replay runs direct and installed MCP inventory against the same 129 legacy
+descriptor checksums. It also checks legacy and per-request workflows, reviewed
+CLI and registry controls, and reconstructs a Chromium screenshot across MCP
+and REST. The installed check starts a fresh consumer project and installs
+the checksum-verified archive from a private HTTPS catalog.
+
+Hosted Linux x64 acceptance builds the runtime revision in
+`tooling/native-source.lock` through its own build workflow. Until the compiled
+PipeServe replay is available to the hosted job as a pinned bundle, CI runs
+`workflows/acceptance/baseline.yml`. That baseline uses the compiled descriptor
+verifier and the existing Python listener fixtures. The shipped workflow
+package launches the host directly and decodes DockPipe’s argument vector in
+PipeLang.

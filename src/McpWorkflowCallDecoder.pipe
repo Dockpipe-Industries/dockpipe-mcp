@@ -287,7 +287,16 @@ public model Class McpWorkflowCallDecoder {
             if (!appended.IsSuccess)
                 return Result<McpWorkflowCall,string>.Failure(appended.Error);
             JsonNode node = try reader.CompleteDocument(document, token);
-            return DecodeCall(node);
+            McpWorkflowCall call = try DecodeCall(node);
+            if (call.registryCapability || call.operation == Operation.EditDocument) {
+                if (call.implicitArguments) {
+                    call.originalArguments = ByteBuffer.FromUtf8("{}");
+                } else {
+                    McpArgumentSlice arguments = new McpArgumentSlice();
+                    call.originalArguments = try arguments.Read(body);
+                }
+            }
+            return Result<McpWorkflowCall,string>.Success(call);
         } finally {
             Result<void,string> closed = reader.CloseDocument(document);
             if (!closed.IsSuccess)

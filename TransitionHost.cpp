@@ -1,9 +1,10 @@
 // Copyright DockPipe contributors. SPDX-License-Identifier: Apache-2.0
 #include "LoopbackDispatch.hpp"
+#include "Model.hpp"
 #include "TlsTransport.hpp"
 
-#include <algorithm>
-#include <charconv>
+#include <pipelang/json/ReaderAdapter.hpp>
+
 #include <chrono>
 #include <csignal>
 #include <cstdlib>
@@ -15,18 +16,14 @@
 
 namespace {
 
+namespace models = dockpipe_mcp_routes::source::Dockpipe::Mcp::Http;
+namespace json = dockpipe_mcp_routes::source::PipeLang::Json;
+using JsonReader = pipelang::json::ReaderAdapter<json::JsonReader, json::JsonReadLimits, json::JsonNode, json::JsonKind>;
+
 volatile std::sig_atomic_t stopping = 0;
 
 void stop(int) {
     stopping = 1;
-}
-
-std::uint16_t parsePort(std::string_view input, std::string_view owner) {
-    std::uint16_t port = 0;
-    const auto parsed = std::from_chars(input.data(), input.data() + input.size(), port);
-    if (port == 0 || parsed.ec != std::errc{} || parsed.ptr != input.data() + input.size())
-        throw std::invalid_argument(std::string(owner) + " requires a TCP port between 1 and 65535");
-    return port;
 }
 
 std::string credential(const char* name) {
@@ -36,67 +33,72 @@ std::string credential(const char* name) {
     return value;
 }
 
-} // namespace
-
-int main(int argc, char** argv) {
-    if (argc == 2 && std::string_view(argv[1]) == "--version") {
+int run(const models::HostOptions& options) {
+    if (options.showVersion) {
         std::cout << "dockpipe-mcp " << DOCKPIPE_MCP_VERSION << '\n';
         return 0;
     }
 
-    if (argc < 6) {
-        std::cerr << "usage: dockpipe-mcp SERVER_CERT SERVER_KEY CLIENT_CA CLIENT_FINGERPRINT DOCKPIPE_PORT [--port PORT]\n";
-        return 2;
+    const auto caller = credential("DOCKPIPE_MCP_TOKEN");
+    auto credentials = dockpipe::mcp_http::BearerCredentials(caller);
+    auto dispatch = dockpipe::mcp_http::LoopbackDispatch(static_cast<std::uint16_t>(options.backendPort), caller);
+    pipeserve::TlsConfiguration configuration;
+    configuration.port = static_cast<std::uint16_t>(options.listenerPort);
+    configuration.certificateFile = options.certificateFile;
+    configuration.privateKeyFile = options.privateKeyFile;
+    configuration.clientAuthorityFile = options.clientAuthorityFile;
+    const auto transport = std::make_shared<pipeserve::TlsTransport>(configuration);
+    const auto authority = configuration.address + ":" + std::to_string(transport->port());
+
+    const auto application = std::make_shared<dockpipe::mcp_http::Application>(
+        authority, std::move(credentials), std::move(dispatch));
+    auto allowed = pipelang::model::List<std::string>::Empty();
+    allowed.add(options.fingerprint);
+    pipeserve::Server server(transport, application, allowed);
+    std::signal(SIGINT, stop);
+    std::signal(SIGTERM, stop);
+    std::cout << "https://" << authority << std::endl;
+
+    while (!stopping) {
+        pipelang::model::CancellationSource cancellation;
+        auto task = server.ProcessNext(cancellation.token());
+        while (!task.completed()) {
+            if (stopping)
+                cancellation.cancel();
+            server.poll();
+            if (!task.completed())
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+    }
+    return 0;
+}
+
+pipelang::model::Result<models::HostOptions> readOptions(int argc, char** argv) {
+    if (argc == 2 && std::string_view(argv[1]) == "--workflow-arguments") {
+        const char* encoded = std::getenv("DOCKPIPE_ARGS_JSON");
+        models::WorkflowArguments decoder(std::make_shared<JsonReader>());
+        return decoder.DecodeOptions(pipelang::model::ByteBuffer::FromUtf8(encoded ? encoded : "[]"), {});
     }
 
+    auto arguments = pipelang::model::List<std::string>::Empty();
+    for (int index = 1; index < argc; ++index)
+        arguments.add(argv[index]);
+    return models::HostOptionsDecoder().Decode(arguments);
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
     try {
-        std::uint16_t listenerPort = 0;
-        for (int index = 6; index < argc; ++index) {
-            const std::string_view option = argv[index];
-            if (option != "--port" || listenerPort != 0 || index + 1 == argc)
-                throw std::invalid_argument("expected a single --port PORT option");
-            listenerPort = parsePort(argv[++index], "the MCP listener");
+        const auto options = readOptions(argc, argv);
+        if (options.is_success())
+            return run(options.value());
+        if (options.error() == "mcp.host.usage") {
+            std::cerr << "usage: dockpipe-mcp SERVER_CERT SERVER_KEY CLIENT_CA CLIENT_FINGERPRINT DOCKPIPE_PORT [--port PORT]\n";
+            return 2;
         }
-        const std::string fingerprint = argv[4];
-        if (fingerprint.size() != 64 || !std::all_of(fingerprint.begin(), fingerprint.end(), [](char character) {
-                return (character >= '0' && character <= '9') || (character >= 'a' && character <= 'f');
-            }))
-            throw std::invalid_argument("the allowed peer requires a lowercase SHA-256 certificate fingerprint");
-
-        const auto caller = credential("DOCKPIPE_MCP_TOKEN");
-        auto credentials = dockpipe::mcp_http::BearerCredentials(caller);
-        const auto port = parsePort(argv[5], "the DockPipe backend");
-
-        auto dispatch = dockpipe::mcp_http::LoopbackDispatch(port, caller);
-        pipeserve::TlsConfiguration configuration;
-        configuration.port = listenerPort;
-        configuration.certificateFile = argv[1];
-        configuration.privateKeyFile = argv[2];
-        configuration.clientAuthorityFile = argv[3];
-        const auto transport = std::make_shared<pipeserve::TlsTransport>(configuration);
-        const auto authority = configuration.address + ":" + std::to_string(transport->port());
-
-        const auto application = std::make_shared<dockpipe::mcp_http::Application>(
-            authority, std::move(credentials), std::move(dispatch));
-        auto allowed = pipelang::model::List<std::string>::Empty();
-        allowed.add(fingerprint);
-        pipeserve::Server server(transport, application, allowed);
-        std::signal(SIGINT, stop);
-        std::signal(SIGTERM, stop);
-        std::cout << "https://" << authority << std::endl;
-
-        while (!stopping) {
-            pipelang::model::CancellationSource cancellation;
-            auto task = server.ProcessNext(cancellation.token());
-            while (!task.completed()) {
-                if (stopping)
-                    cancellation.cancel();
-                server.poll();
-                if (!task.completed())
-                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
-            }
-        }
-        return 0;
+        std::cerr << options.error() << '\n';
+        return 1;
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         return 1;

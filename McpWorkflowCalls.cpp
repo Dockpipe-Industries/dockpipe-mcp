@@ -1,6 +1,5 @@
 // Copyright DockPipe contributors. SPDX-License-Identifier: Apache-2.0
 #include "McpWorkflowCalls.hpp"
-#include "McpArguments.hpp"
 #include "McpLifecycle.hpp"
 #include "McpProtocol.hpp"
 
@@ -403,14 +402,9 @@ std::optional<pipeserve::HttpResponse> tryMcpWorkflowCall(
     if (call.requiresCommandTools && !commandToolsEnabled(request, role, dispatch))
         return std::nullopt;
     std::optional<ByteBuffer> original;
-    if (call.registryCapability || call.operation == Operation::EditDocument) {
-        if (call.implicitArguments)
-            original = ByteBuffer::FromUtf8("{}");
-        else
-            original = originalMcpArguments(request.body);
-        if (!original)
-            return std::nullopt;
-    }
+    if (call.registryCapability || call.operation == Operation::EditDocument)
+        original = call.originalArguments;
+
     std::string imageField;
     if (call.registryCapability) {
         auto contract = capabilityImageField(call, request, role, dispatch);

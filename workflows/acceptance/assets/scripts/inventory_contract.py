@@ -87,7 +87,7 @@ def index(client):
     raise RuntimeError("Tool discovery exceeded the fixture page limit")
 
 
-def verify_inventory(fixture, root, runtime, archive):
+def verify_inventory(fixture, root, runtime, archive, descriptor_contract):
     root.mkdir(mode=0o700)
     fingerprint = fixture.create_certificates(root)
     caller = secrets.token_hex(24)
@@ -132,9 +132,10 @@ def verify_inventory(fixture, root, runtime, archive):
                 for name, descriptor in descriptors.items()
             }
 
-    missing = sorted(baseline.keys() - standalone.keys())
-    extra = sorted(standalone.keys() - baseline.keys())
-    changed = sorted(name for name in baseline.keys() & standalone.keys() if baseline[name] != standalone[name])
-    if missing or extra or changed:
-        raise RuntimeError(f"Tool inventory differs. Missing: {missing}. Extra: {extra}. Changed: {changed}.")
+    subprocess.run(
+        [str(descriptor_contract)],
+        input=json.dumps({"expected": baseline, "observed": standalone}, sort_keys=True).encode(),
+        check=True,
+        timeout=10,
+    )
     print(f"All {len(baseline)} MCP tool descriptors from the installed package match the legacy runtime baseline")
