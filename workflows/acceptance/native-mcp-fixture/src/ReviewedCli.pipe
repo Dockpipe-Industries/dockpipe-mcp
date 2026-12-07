@@ -180,13 +180,3 @@ public Class ReviewedCli {
 
     private Result<string,string> Text(JsonNode node, string name) => json.Text(try json.Member(node, name));
 }
-
-public Record CliResult {
-    public string id;
-    public string output;
-}
-
-public Record CliRevision {
-    public string id;
-    public string digest;
-}

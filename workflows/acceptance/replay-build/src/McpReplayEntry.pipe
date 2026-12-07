@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Build;
+
+// The MCP entry owns replay commands. Other commands dispatch to the shared
+// client and provider tooling from the pinned PipeServe source.
+public Class McpReplayEntry {
+    public static Result<int,string> Run(Array<string> arguments, CancellationToken token) {
+        var values = try BuildArguments.Read(arguments, token);
+        if (values.Count == 0)
+            return Result<int,string>.Failure("expected a replay build or qualification command");
+        string operation = values.At(0);
+        if (operation == "mcp")
+            return McpQualification.Run(values, token);
+        if (operation != "mcp-build")
+            return Entry.Run(arguments, token);
+        if (values.Count != 18)
+            return Result<int,string>.Failure("mcp-build requires the installed client prefix and crypto paths and pins");
+
+        var inputs = try BuildArguments.Parse(values, token);
+        try SdkAdmission.Verify(inputs, token);
+        try Provider.Verify(inputs.provider, inputs.providerDirectory, inputs.providerDigest, token);
+
+        string line = try Command.Run("/usr/bin/mktemp", ["-d", "--", inputs.output + ".stage.XXXXXXXX"],
+            "/", 3000, token);
+        string work = try Command.Line(line);
+        try {
+            string staged = work + "/bin";
+            try Command.Execute("/usr/bin/mkdir", ["--", staged], "/", 3000, token);
+            try ReplayBuild.Compile(inputs, values, work, staged, token);
+            try Command.Execute("/usr/bin/mv", ["-T", "--no-clobber", "--", staged, inputs.output], "/", 3000, token);
+            var published = Command.Run("/usr/bin/test", ["!", "-e", staged], "/", 3000, token);
+            if (!published.IsSuccess)
+                return Result<int,string>.Failure("output already exists: " + inputs.output);
+            return Result<int,string>.Success(0);
+        } finally {
+            var cleaned = Command.Run("/usr/bin/rm", ["-rf", "--", work], "/", 15000, CancellationToken.None);
+            if (!cleaned.IsSuccess)
+                throw Error(cleaned.Error);
+        }
+    }
+}

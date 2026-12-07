@@ -299,9 +299,3 @@ public Class FixtureBrowser {
         return read;
     }
 }
-
-public Record BrowserHandle {
-    public string id;
-    public string target;
-    public string closeInput;
-}

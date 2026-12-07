@@ -1,0 +1,9 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpRegistry;
+
+public Record DependencyAssessment {
+    public string Status;
+    public string AdvisoryUrl;
+    public string FixedVersion;
+    public string Reason;
+}

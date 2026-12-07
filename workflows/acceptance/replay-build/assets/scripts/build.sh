@@ -77,7 +77,7 @@ driver="$bundle/native-build"
 cp -R "$pipeserve/tooling/native-build" "$work/driver"
 cp "$fixtures/replay-build/src/"*.pipe "$work/driver/src/"
 timeout --kill-after=5s 150s "$sdk/bin/pipelang" build --project-root "$work/driver" \
-    --project-entry ReplayBuild.pipe --source-libraries "$work/driver-libraries.json" \
+    --project-entry McpReplayEntry.pipe --source-libraries "$work/driver-libraries.json" \
     --sdk-prefix "$sdk" --sdk-manifest "$sdk_manifest" --sdk-manifest-sha256 "$sdk_pin" \
     --link-sdk "$link" --link-sdk-sha256 "$link_pin" --llc "$llc" --linker /usr/bin/ld \
     --target linux-x64 --profile release --entry PipeServe.Build.McpReplayEntry.Run --output "$driver"

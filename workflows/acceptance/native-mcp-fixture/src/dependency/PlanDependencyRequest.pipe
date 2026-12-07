@@ -1,0 +1,9 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpRegistry;
+
+import PipeLang.Json;
+
+public json(snake_case) Record PlanDependencyRequest {
+    public DependencyInventory Inventory;
+    public string Pin;
+}

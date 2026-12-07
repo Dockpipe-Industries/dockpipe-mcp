@@ -1,0 +1,52 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpFixture;
+
+import PipeLang.Json;
+
+public Class RuntimeConfiguration {
+    public static Result<ByteBuffer,string> Encode(string scopedState, string chromium, string browserAddress,
+                                                    CancellationToken token) {
+        var reader = Json.CreateReader();
+        try {
+            var output = Json.CreateValueOutput(reader, 4096);
+            try {
+                if (scopedState != "") {
+                    var enabled = List<string>.Empty();
+                    Array<string> capabilities = [
+                        "activity.read", "scope.read", "sessions.read", "workspaces.read", "catalog",
+                        "workflows.read", "workflows.run", "packages.read", "packages.catalog", "packages.install",
+                        "packages.remove", "packages.clone", "dependencies.review", "files.read", "files.write",
+                        "git.read", "git.write", "git.publish", "environments", "environments.write",
+                        "environments.apply", "environments.access.preview", "system", "containers.read",
+                        "containers.control", "remote", "desktop", "terminal", "browser", "mcp.admin.read"
+                    ];
+                    foreach (string capability in capabilities)
+                        enabled.Add(capability);
+                    var configuration = new ScopedRuntimeCapabilities {
+                        Enable = enabled,
+                        ScopedRemoteState = scopedState
+                    };
+                    var codec = new ScopedRuntimeCapabilitiesJsonCodec(reader, output);
+                    return codec.Encode(configuration, false, token);
+                }
+                if (browserAddress != "") {
+                    var enabled = List<string>.Empty();
+                    enabled.Add("browser");
+                    var endpoint = BrowserRuntimeEndpoint(chromium, browserAddress);
+                    var configuration = new BrowserRuntimeCapabilities { Enable = enabled, LocalBrowser = endpoint };
+                    var codec = new BrowserRuntimeCapabilitiesJsonCodec(reader, output);
+                    return codec.Encode(configuration, false, token);
+                }
+                var enabled = List<string>.Empty();
+                enabled.Add("system");
+                var configuration = new RuntimeCapabilities { Enable = enabled };
+                var codec = new RuntimeCapabilitiesJsonCodec(reader, output);
+                return codec.Encode(configuration, false, token);
+            } finally {
+                Json.ReleaseValueOutput(output);
+            }
+        } finally {
+            Json.ReleaseReader(reader);
+        }
+    }
+}

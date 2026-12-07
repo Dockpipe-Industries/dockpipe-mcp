@@ -13,12 +13,6 @@ public Class RegistryControls {
         + "    client_key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n"
         + "    client_token_hash: cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\n"
         + "    grants:\n      - feature: files.read\n        roots: [documents]\n";
-    private const string InventoryPrefix = "\"inventory\":{\"schema\":\"dockpipe.dependency.inventory/v1\","
-        + "\"provider\":{\"id\":\"fixture\",\"version\":\"1.0.0\"},\"machine\":\"local\",\"observed_at\":";
-    private const string InventorySuffix = ",\"observations\":[{\"id\":\"tool\",\"dependency\":\"tool\",\"location\":\"/fixture/tool\",\"method\":\"fixture\","
-        + "\"installed_version\":\"1.0.0\",\"active_version\":\"1.0.0\",\"active_state\":\"running\","
-        + "\"assessment\":{\"status\":\"affected\",\"advisory_url\":\"https://example.invalid/advisory\","
-        + "\"fixed_version\":\"2.0.0\",\"reason\":\"\"}}],\"gaps\":[]}";
 
     private JsonReader reader;
     private FixtureJson json;
@@ -90,11 +84,12 @@ public Class RegistryControls {
         if (clock.outcome != ProcessOutcome.Exited || clock.exitCode != 0 || clock.cleanupError != 0 ||
             clock.stdout.Length != 21 || clock.stdout.At(20) != 10u)
             return Result<void,string>.Failure("fixture inventory timestamp did not produce UTC");
-        string inventory = InventoryPrefix + (try FixtureJson.Quote(clock.stdout.Slice(0, 20).DecodeUtf8())) + InventorySuffix;
+        var inventory = DependencyFixturePayload.InventoryAt(clock.stdout.Slice(0, 20).DecodeUtf8());
+        var payload = new DependencyFixturePayload(reader);
         int assessmentDocument = try json.Open();
         try {
             string tool = "dockpipe.dependency.assess";
-            string input = "{" + inventory + "}";
+            string input = try payload.EncodeAssessment(inventory, token);
             var result = try wire.Tool(assessmentDocument, tool, input, token);
             var affected = try json.Render(try json.Member(result, "affected"), token);
             if (affected.DecodeUtf8() != "1")
@@ -107,7 +102,7 @@ public Class RegistryControls {
         int planDocument = try json.Open();
         try {
             string tool = "dockpipe.dependency.plan";
-            string input = "{" + inventory + ",\"pin\":\"1.0.0\"}";
+            string input = try payload.EncodePlan(inventory, token);
             var plan = try wire.Tool(planDocument, tool, input, token);
             var step = try reader.At(try json.Member(plan, "steps"), 0);
             if (!(try reader.BoolValue(try json.Member(plan, "dry_run"))) ||
