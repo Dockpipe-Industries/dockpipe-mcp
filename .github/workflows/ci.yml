@@ -74,9 +74,11 @@ jobs:
           echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus" >> "$GITHUB_ENV"
       - name: Install checksum-pinned DockPipe
         run: cmake -DOUTPUT_DIRECTORY="$RUNNER_TEMP/dockpipe" -P tooling/bootstrap-dockpipe.cmake
-      - name: Build, test, and package through DockPipe
+      - name: Build the pinned native dependencies
         run: |
           "$DOCKPIPE_BIN" --workflow-file workflows/ci/dependencies/config.yml
+      - name: Build, test, and package through DockPipe
+        run: |
           "$DOCKPIPE_BIN" --workflow-file workflows/build/config.yml
           "$DOCKPIPE_BIN" --workflow-file workflows/test/config.yml
           "$DOCKPIPE_BIN" --workflow-file workflows/package/config.yml
