@@ -1,7 +1,0 @@
-module Dockpipe.Mcp.Acceptance;
-import PipeLang.Json;
-
-public json(snake_case) Record DescriptorInventory {
-    public Dictionary<string,string> Expected;
-    public Dictionary<string,string> Observed;
-}

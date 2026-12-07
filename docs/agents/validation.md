@@ -27,8 +27,9 @@ Keep the workflow archive’s `.sha256` sidecar beside it.
 Build the compiled replay through `workflows/acceptance/replay-build/config.yml`.
 In CI, the build verifies the PipeLang and PipeServe source revisions in
 `tooling/native-source.lock` before building the runner and native client
-dependencies. The MCP-owned fixture sources live under `workflows/acceptance`.
-The generic build driver comes from [PipeServe #27](https://github.com/Dockpipe-Industries/pipeserve/pull/27).
+dependencies. The MCP-owned fixtures, build commands, and qualification driver live under
+`workflows/acceptance`. They consume the shared client and provider tooling
+from the pinned [PipeServe #27](https://github.com/Dockpipe-Industries/pipeserve/pull/27).
 The build emits `DOCKPIPE_MCP_REPLAY_BUNDLE` and
 `DOCKPIPE_MCP_REPLAY_MANIFEST_SHA256` into the CI environment.
 
@@ -52,6 +53,6 @@ Hosted Linux x64 acceptance builds the runtime revision in
 `tooling/native-source.lock`, extracts the checksum-verified workflow package,
 and runs the MCP-owned replay with Chromium enabled. During cutover the job
 also runs `workflows/acceptance/baseline.yml` against the same runtime and
-package. That baseline uses the compiled descriptor verifier and the existing
-Python listener fixtures. The shipped workflow package launches the host
+package. That baseline uses the existing Python listener fixtures and
+descriptor assertions. The shipped workflow package launches the host
 directly and decodes DockPipe’s argument vector in PipeLang.

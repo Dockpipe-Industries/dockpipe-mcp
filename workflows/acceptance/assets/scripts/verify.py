@@ -18,13 +18,6 @@ def absolute_input(name):
 
 
 def main():
-    build = Path(os.environ["DOCKPIPE_MCP_BUILD_DIR"])
-    if not build.is_absolute():
-        raise ValueError("DOCKPIPE_MCP_BUILD_DIR must identify the absolute Release build directory")
-    receipt = build / "dockpipe-mcp-descriptor-contract-Release.path"
-    descriptor_contract = Path(receipt.read_text(encoding="utf-8").rstrip("\n"))
-    if not descriptor_contract.is_absolute() or not descriptor_contract.is_file():
-        raise ValueError("Build the MCP descriptor contract before running acceptance")
     runtime = absolute_input("DOCKPIPE_MCP_RUNTIME_BIN")
     host = absolute_input("DOCKPIPE_MCP_HOST_BIN")
     archive = absolute_input("DOCKPIPE_MCP_WORKFLOW_ARCHIVE")
@@ -39,7 +32,7 @@ def main():
         with browser as page:
             fixture.run(str(runtime), str(host), root, str(chromium) if chromium else None, page, False)
         verify_modern(fixture, root / "modern", runtime, host)
-        verify_inventory(fixture, root / "inventory", runtime, archive, descriptor_contract)
+        verify_inventory(fixture, root / "inventory", runtime, archive)
 
 
 if __name__ == "__main__":
