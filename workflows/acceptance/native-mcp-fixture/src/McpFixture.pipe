@@ -7,6 +7,12 @@ import PipeServe.Client.Native;
 import PipeServe.McpFixtureSupport;
 
 public Class McpFixture {
+    private const string InventoryScenario = "inventory";
+    private const string BrowserScenario = "browser";
+    private const string BrowserRunCommand = "browser-run";
+    private const string RegistryScenario = "registry";
+    private const string CliScenario = "cli";
+
     private string caller = "";
     private string operatorToken = "";
     private const string InventoryCapabilities = "\"activity.read\",\"scope.read\",\"sessions.read\",\"workspaces.read\","
@@ -42,16 +48,16 @@ public Class McpFixture {
         this.executable = arguments.At(3);
         this.openssl = arguments.At(4);
         this.scenario = arguments.At(5);
-        if (this.scenario == "inventory") {
+        if (this.scenario == InventoryScenario) {
             this.catalog = arguments.At(6);
             this.archive = arguments.At(7);
             this.archiveDigest = arguments.At(8);
             this.expectedMap = arguments.At(9);
-        } else if (this.scenario == "browser") {
+        } else if (this.scenario == BrowserScenario) {
             this.browserPeer = arguments.At(6);
             this.chromium = arguments.At(7);
             this.fixture = arguments.At(8);
-        } else if (this.scenario == "registry" || this.scenario == "cli") {
+        } else if (this.scenario == RegistryScenario || this.scenario == CliScenario) {
             this.registry = arguments.At(6);
         }
         this.workspace = workspace;
@@ -61,15 +67,15 @@ public Class McpFixture {
     }
 
     public static Result<int,string> Run(Array<string> arguments, CancellationToken token) {
-        if (arguments.Length == 8 && arguments.At(0) == "browser-run")
+        if (arguments.Length == 8 && arguments.At(0) == BrowserRunCommand)
             return FixtureBrowser.Run(arguments, token);
         if (arguments.Length != 6 && arguments.Length != 7 && arguments.Length != 9 && arguments.Length != 10)
             return Result<int,string>.Failure("expected runtime, direct adapter, private scratch, replay executable, OpenSSL and scenario");
-        if ((arguments.At(5) == "inventory") != (arguments.Length == 10))
+        if ((arguments.At(5) == InventoryScenario) != (arguments.Length == 10))
             return Result<int,string>.Failure("inventory requires CatalogPeer, workflow archive, archive SHA-256 and descriptor map");
-        if ((arguments.At(5) == "browser") != (arguments.Length == 9))
+        if ((arguments.At(5) == BrowserScenario) != (arguments.Length == 9))
             return Result<int,string>.Failure("browser requires BrowserPeer, Chromium and the absolute fixture executable");
-        if ((arguments.At(5) == "registry" || arguments.At(5) == "cli") != (arguments.Length == 7))
+        if ((arguments.At(5) == RegistryScenario || arguments.At(5) == CliScenario) != (arguments.Length == 7))
             return Result<int,string>.Failure("registry and CLI scenarios require their absolute native witness");
         string directory = try Workspace.Create(arguments.At(2), token);
         var result = Result<int,string>.Failure("managed fixture did not run");
@@ -95,7 +101,7 @@ public Class McpFixture {
         try File.WriteBytesAtomic(callerFile, ByteBuffer.FromUtf8(caller), 256, token);
         try File.WriteBytesAtomic(operatorFile, ByteBuffer.FromUtf8(operatorToken), 256, token);
 
-        if (scenario == "browser")
+        if (scenario == BrowserScenario)
             return WithBrowserPeer(fingerprint, token);
         return WithRuntime(fingerprint, "", token);
     }
@@ -124,7 +130,7 @@ public Class McpFixture {
     private Result<int,string> WithRuntime(string fingerprint, string browserAddress, CancellationToken token) {
         // Package and clone argv contain the served path. Exercise Unicode JSON round trips.
         string servedName = "served";
-        if (scenario == "cli")
+        if (scenario == CliScenario)
             servedName = "served-café";
         string served = try Workspace.CreateDirectory(workspace, servedName, token);
         string runtimeDirectory = try Workspace.CreateDirectory(workspace, "runtime", token);
@@ -133,7 +139,7 @@ public Class McpFixture {
         globalRoot = runtimeDirectory + "/global";
         string configured = "{\"enable\":[\"system\"]}";
         string consumer = "";
-        if (scenario == "registry" || scenario == "cli") {
+        if (scenario == RegistryScenario || scenario == CliScenario) {
             configured = "{\"enable\":[" + InventoryCapabilities + "],\"scoped_remote_state\":"
                 + (try FixtureJson.Quote(workspace + "/scoped")) + "}";
             servedScope = served;
@@ -144,14 +150,14 @@ public Class McpFixture {
             if (prepared.outcome != ProcessOutcome.Exited || prepared.exitCode != 0 || prepared.cleanupError != 0)
                 return Result<int,string>.Failure("fixture provider path could not be created");
         }
-        if (scenario == "inventory") {
+        if (scenario == InventoryScenario) {
             configured = "{\"enable\":[" + InventoryCapabilities + "],\"scoped_remote_state\":\"" + workspace + "/scoped\"}";
             consumer = try Workspace.CreateDirectory(workspace, "consumer", token);
             string store = try Workspace.CreateDirectory(workspace, "catalog", token);
             try FixtureCatalog.Install(runtime, catalog, archive, archiveDigest, store, credentials, consumer,
                                        workspace + "/package-root", token);
         }
-        if (scenario == "browser") {
+        if (scenario == BrowserScenario) {
             configured = "{\"enable\":[\"browser\"],\"local_browser\":{\"chromium\":" + (try FixtureJson.Quote(chromium))
                 + ",\"destination\":" + (try FixtureJson.Quote(browserAddress)) + "}}";
         }
@@ -172,7 +178,7 @@ public Class McpFixture {
         try {
             string origin = try ReadOrigin(started.handle, ClientOrigin.Http, 12000, token);
             result = WithAdapter(origin, adapterDirectory, fingerprint, "", browserAddress, token);
-            if (result.IsSuccess && scenario == "inventory")
+            if (result.IsSuccess && scenario == InventoryScenario)
                 result = WithAdapter(origin, adapterDirectory, fingerprint, consumer, "", token);
         } finally {
             stopped = Process.Stop(started.handle, 8000, 5000);
@@ -227,19 +233,19 @@ public Class McpFixture {
     }
 
     private Result<int,string> RunScenario(string secured, string plain, string browserAddress, CancellationToken token) {
-        if (scenario == "registry" || scenario == "cli")
+        if (scenario == RegistryScenario || scenario == CliScenario)
             return RunRegistry(secured, plain, token);
         Array<string> arguments = [scenario, secured, callerFile, credentials, plain, operatorFile, workspace, executable];
         string expected = "0\n";
-        if (scenario == "inventory") {
-            arguments = ["inventory", secured, callerFile, credentials, expectedMap, workspace, executable];
+        if (scenario == InventoryScenario) {
+            arguments = [InventoryScenario, secured, callerFile, credentials, expectedMap, workspace, executable];
             expected = "129\n";
         }
         string runner = executable;
         int timeout = 85000;
-        if (scenario == "browser") {
+        if (scenario == BrowserScenario) {
             string directory = try Workspace.CreateDirectory(workspace, "browser-replay", token);
-            arguments = ["browser-run", secured, plain, callerFile, credentials, executable, directory, browserAddress];
+            arguments = [BrowserRunCommand, secured, plain, callerFile, credentials, executable, directory, browserAddress];
             runner = fixture;
             timeout = 150000;
         }
@@ -255,12 +261,12 @@ public Class McpFixture {
     private Result<int,string> RunRegistry(string secured, string plain, CancellationToken token) {
         string directory = try Workspace.CreateDirectory(workspace, "registry-replay", token);
         Array<string> scopes = ["registry-files", "registry-controls", "registry-git"];
-        if (scenario == "cli")
+        if (scenario == CliScenario)
             scopes = ["cli-init", "cli-package", "cli-clone", "cli-staged"];
         foreach (string scope in scopes) {
             Array<string> arguments = [scope, secured, plain, callerFile, credentials, executable,
                 directory, servedScope, providerRoot];
-            if (scenario == "cli")
+            if (scenario == CliScenario)
                 arguments = [scope, secured, plain, callerFile, credentials, executable, directory, servedScope, globalRoot, operatorFile];
             var result = Process.Run(registry, arguments, directory, 85000, 16, 4096, token);
             if (result.outcome == ProcessOutcome.Cancelled)
