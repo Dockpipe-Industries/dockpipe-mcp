@@ -30,6 +30,10 @@ In CI, the build verifies the PipeLang and PipeServe source revisions in
 dependencies. The MCP-owned fixtures, build commands, and qualification driver live under
 `workflows/acceptance`. They consume the shared client and provider tooling
 from the pinned [PipeServe #27](https://github.com/Dockpipe-Industries/pipeserve/pull/27).
+The replay SDK pin selects the exact [PipeLang #194](https://github.com/Dockpipe-Industries/pipelang/pull/194)
+head. It provides the compiler budget option and generated codecs for JSON-RPC
+envelopes with dynamic payloads. The replay build applies its budget profile
+only to the MCP replay and scenario projects.
 The build emits `DOCKPIPE_MCP_REPLAY_BUNDLE` and
 `DOCKPIPE_MCP_REPLAY_MANIFEST_SHA256` into the CI environment.
 

@@ -44,7 +44,7 @@ public Class RegistryFiles {
     }
 
     private Result<void,string> ReadAndSearch(ByteBuffer expected, CancellationToken token) {
-        string read = "{\"action\":\"read\",\"path\":\"" + SmallFile + "\"}";
+        string read = try Encode(new RegistryFileRequest { Action = "read", Path = SmallFile }, token);
         int mcpDocument = try json.Open();
         string revision = "";
         try {
@@ -64,8 +64,10 @@ public Class RegistryFiles {
             json.Close(mcpDocument);
         }
 
-        string find = "{\"action\":\"find\",\"path\":\"" + SmallFile + "\",\"revision\":"
-            + (try FixtureJson.Quote(revision)) + ",\"search\":{\"query\":\"ADAPTER\"}}";
+        var search = new RegistryFileRequest {
+            Action = "find", Path = SmallFile, Revision = revision, Search = FileSearch("ADAPTER")
+        };
+        string find = try Encode(search, token);
         int searchDocument = try json.Open();
         try {
             var mcp = try wire.Tool(searchDocument, Reader, find, token);
@@ -100,8 +102,9 @@ public Class RegistryFiles {
         int offset = 0;
         int pages = 0;
         while (offset < original.Length && pages < 16) {
-            read = "{\"action\":\"read-chunk\",\"path\":\"" + BinaryFile + "\",\"revision\":"
-                + (try FixtureJson.Quote(revision)) + ",\"offset\":" + string.FromInt(offset) + "}";
+            read = try Encode(new RegistryFileRequest {
+                Action = "read-chunk", Path = BinaryFile, Revision = revision, Offset = offset
+            }, token);
             int count = try CheckChunk(original, offset, revision, read, pages < 2, token);
             offset = offset + count;
             pages = pages + 1;
@@ -115,7 +118,8 @@ public Class RegistryFiles {
         string digest = try FixtureDigest.Hash(bytes, token);
         int document = try json.Open();
         try {
-            var stat = try wire.Tool(document, Reader, "{\"action\":\"stat\",\"path\":\"" + BinaryFile + "\"}", token);
+            string input = try Encode(new RegistryFileRequest { Action = "stat", Path = BinaryFile }, token);
+            var stat = try wire.Tool(document, Reader, input, token);
             try Number(try json.Member(stat, "metadata"), "size", bytes.Length);
             if ((try Text(stat, "revision")) != digest)
                 return Result<string,string>.Failure("MCP file metadata changed the binary fixture revision");
@@ -154,8 +158,12 @@ public Class RegistryFiles {
 
     private Result<void,string> PatchAndRejectStale(string path, string revision, ByteBuffer original, string lastRead,
                                                     CancellationToken token) {
-        string input = "{\"action\":\"patch\",\"path\":\"" + BinaryFile + "\",\"revision\":"
-            + (try FixtureJson.Quote(revision)) + ",\"patches\":[{\"offset\":70000,\"delete\":3,\"content\":\"AERvY2tQaXBl/w==\"}]}";
+        var patches = List<IndexedFilePatch>.Empty();
+        patches.Add(IndexedFilePatch(70000, 3, "AERvY2tQaXBl/w=="));
+        var request = new RegistryFileRequest {
+            Action = "patch", Path = BinaryFile, Revision = revision, Patches = patches
+        };
+        string input = try Encode(request, token);
         var updated = original.Slice(0, 70000);
         updated.Add(0u);
         updated.Append(ByteBuffer.FromUtf8("DockPipe"));
@@ -207,5 +215,16 @@ public Class RegistryFiles {
             (try reader.ScalarSlice(field, 0, try reader.ScalarLength(field))).DecodeUtf8() != string.FromInt(expected))
             return Result<void,string>.Failure("unexpected file paging field " + name);
         return Result<void,string>.Success();
+    }
+
+    private Result<string,string> Encode(RegistryFileRequest request, CancellationToken token) {
+        var output = Json.CreateValueOutput(reader, 16384);
+        try {
+            var codec = new RegistryFileRequestJsonCodec(reader, output);
+            var encoded = try codec.Encode(request, false, token);
+            return Result<string,string>.Success(encoded.DecodeUtf8());
+        } finally {
+            Json.ReleaseValueOutput(output);
+        }
     }
 }

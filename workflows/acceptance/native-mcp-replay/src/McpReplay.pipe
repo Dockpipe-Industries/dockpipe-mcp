@@ -66,9 +66,9 @@ public Class McpReplay {
                 var session = try proof.OpenSession(arguments, token);
                 return session.ModernCall(arguments.At(4), arguments.At(5), arguments.At(6), arguments.At(7), token);
             }
-            if (arguments.Length == 6 && arguments.At(0) == "legacy-rpc") {
+            if (arguments.Length == 7 && arguments.At(0) == "legacy-rpc") {
                 var session = try proof.OpenSession(arguments, token);
-                return session.LegacyTool(arguments.At(4), arguments.At(5), token);
+                return session.LegacyTool(arguments.At(4), arguments.At(5), arguments.At(6), token);
             }
             if (arguments.Length == 9 && (arguments.At(0) == "approve-run" || arguments.At(0) == "verify-run" ||
                 arguments.At(0) == "verify-artifacts" || arguments.At(0) == "verify-artifact-page"))

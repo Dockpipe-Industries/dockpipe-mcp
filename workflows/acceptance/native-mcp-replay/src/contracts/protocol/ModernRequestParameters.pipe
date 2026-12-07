@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpReplay;
+
+import PipeLang.Json;
+
+public json(snake_case) Record ModernRequestParameters {
+    public ModernClientMetadata Metadata json("_meta");
+    public string? Cursor;
+    public string? Name;
+    public JsonNode? Arguments;
+}

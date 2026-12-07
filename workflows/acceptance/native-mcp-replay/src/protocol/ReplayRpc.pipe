@@ -8,10 +8,6 @@ import PipeServe.Client.Native;
 
 public Class ReplayRpc {
     public const string ModernVersion = "2026-07-28";
-    private const string ModernMetadata = "\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\","
-        + "\"io.modelcontextprotocol/clientInfo\":{\"name\":\"dockpipe-modern-fixture\",\"version\":\"1\"},"
-        + "\"io.modelcontextprotocol/clientCapabilities\":{}}";
-
     private JsonReader reader;
     private ReplayJson json;
     private ReplaySession session;
@@ -36,14 +32,14 @@ public Class ReplayRpc {
         this.workspace = workspace;
     }
 
-    public Result<JsonNode,string> Modern(int document, string method, string tool, string parameters, CancellationToken token) {
+    public Result<JsonNode,string> Modern(int document, string method, string? cursor, CancellationToken token) {
+        return SendModern(document, method, "", try json.EncodeModernRequest(cursor, token), token);
+    }
+
+    private Result<JsonNode,string> SendModern(int document, string method, string tool, string parameters,
+                                               CancellationToken token) {
         string path = workspace + "/rpc-request.json";
         string resultPath = workspace + "/rpc-response.json";
-        if (parameters == "{}")
-            parameters = "{" + ModernMetadata + "}";
-        else
-            parameters = WithModernMetadata(parameters);
-
         try File.WriteBytesAtomic(path, ByteBuffer.FromUtf8(parameters), 16384, token);
         try RunWorker(["modern-rpc", origin, caller, credentials, method, tool, path, resultPath], token);
 
@@ -59,22 +55,16 @@ public Class ReplayRpc {
     }
 
     public Result<JsonNode,string> ModernTool(int document, string tool, string arguments, CancellationToken token) {
-        string parameters = "{\"name\":\"" + tool + "\",\"arguments\":" + arguments + "}";
-        var result = try Modern(document, "tools/call", tool, parameters, token);
+        string parameters = try json.EncodeModernTool(tool, arguments, token);
+        var result = try SendModern(document, "tools/call", tool, parameters, token);
         return Structured(result);
     }
 
-    private static pure string WithModernMetadata(string parameters) {
-        var bytes = ByteBuffer.FromUtf8(parameters);
-        return "{" + ModernMetadata + "," + bytes.Slice(1, bytes.Length - 1).DecodeUtf8();
-    }
-
     public Result<JsonNode,string> LegacyTool(int document, string tool, string arguments, CancellationToken token) {
-        string parameters = "{\"name\":\"" + tool + "\",\"arguments\":" + arguments + "}";
         string path = workspace + "/rpc-request.json";
         string resultPath = workspace + "/rpc-response.json";
-        try File.WriteBytesAtomic(path, ByteBuffer.FromUtf8(parameters), 16384, token);
-        try RunWorker(["legacy-rpc", origin, caller, credentials, path, resultPath], token);
+        try File.WriteBytesAtomic(path, ByteBuffer.FromUtf8(arguments), 16384, token);
+        try RunWorker(["legacy-rpc", origin, caller, credentials, tool, path, resultPath], token);
         var body = try File.ReadBytes(resultPath, 65536, token);
         var result = try session.ReadResult(document, body, "1", token);
         return Structured(result);

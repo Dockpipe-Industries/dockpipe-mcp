@@ -25,8 +25,9 @@ public Class ReplayScreenshot {
             return Result<int,string>.Failure("invalid number of screenshot parts");
         var reference = try HashReference(directory, parts, token);
 
-        string input = "{\"id\":" + (try ReplayJson.Quote(sessionId)) + ",\"command\":{\"kind\":\"capture-export\"}}";
-        var body = try Send(session.ToolRequest(ToolArguments(input)), token);
+        string input = try json.Encode(ReplayBrowserRequest(sessionId,
+            new ReplayBrowserCommand { Kind = "capture-export" }), token);
+        var body = try Send(try session.ToolRequest("dockpipe.browser.action", input, token), token);
         int document = try reader.BeginDocument(new JsonReadLimits { inputBytes = ReplyLimit });
         try {
             var captured = try ToolResult(session, document, body, token);
@@ -98,8 +99,8 @@ public Class ReplayScreenshot {
             var bytes = try File.ReadBytes(directory + "/screenshot-manifest.json", 4096, token);
             var manifest = try json.Read(manifestDocument, bytes, token);
             string digest = try json.Text(try json.Member(manifest, "sha256"));
-            string input = "{\"id\":" + (try ReplayJson.Quote(sessionId)) + ",\"command\":{\"kind\":\"capture-read\","
-                + "\"read_screenshot\":{\"sha256\":" + (try ReplayJson.Quote(digest)) + ",\"offset\":" + string.FromInt(offset) + "}}}";
+            string input = try json.Encode(ReplayBrowserRequest(sessionId,
+                new ReplayBrowserCommand { Kind = "capture-read", ReadScreenshot = ScreenshotRange(digest, offset) }), token);
             return VerifyChunk(session, origin, bearer, input, directory, executable, manifest, offset, limit, token);
         } finally {
             json.Close(manifestDocument);
@@ -111,7 +112,7 @@ public Class ReplayScreenshot {
                                             int offset, int length, CancellationToken token) {
         var request = new ClientRequest { method = "POST", origin = origin, target = Route };
         if (offset == 0) {
-            request = session.ToolRequest(ToolArguments(input));
+            request = try session.ToolRequest("dockpipe.browser.action", input, token);
         } else {
             request.headers.Add(ClientHeader("Authorization", ByteBuffer.FromUtf8("Bearer " + bearer)));
             request.headers.Add(ClientHeader("Content-Type", ByteBuffer.FromUtf8("application/json")));
@@ -214,9 +215,6 @@ public Class ReplayScreenshot {
         }
         return Result<ByteBuffer,string>.Failure("screenshot request did not return JSON");
     }
-
-    private static pure string ToolArguments(string input)
-        => "{\"name\":\"dockpipe.browser.action\",\"arguments\":" + input + "}";
 
     private static Result<ByteBuffer,string> ReadRange(string directory, int offset, int length, CancellationToken token) {
         var result = ByteBuffer.Empty();

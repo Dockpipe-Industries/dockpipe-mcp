@@ -5,8 +5,8 @@ import PipeLang.Json;
 import PipeLang.Networking;
 
 public Class ReplayCancellation {
-    private const string Source = "{\"yaml\":\"name: transport-cancellation\\nsteps:\\n  - kind: host\\n    cmd: |\\n"
-        + "      printf 'dockpipe-cancellation-started\\\\n'\\n      sleep 25\\n      printf 'dockpipe-cancellation-missed\\\\n'\\n\"}";
+    private const string Source = "name: transport-cancellation\nsteps:\n  - kind: host\n    cmd: |\n"
+        + "      printf 'dockpipe-cancellation-started\\n'\n      sleep 25\n      printf 'dockpipe-cancellation-missed\\n'\n";
 
     private JsonReader reader;
     private ReplayJson json;
@@ -20,7 +20,7 @@ public Class ReplayCancellation {
 
     public Result<int,string> Run(CancellationToken token) {
         string id = try StartRun(token);
-        string reference = "{\"run_id\":" + (try ReplayJson.Quote(id)) + "}";
+        string reference = try json.Encode(new RunQuery { RunId = id }, token);
         string route = "/api/v1/runs/" + id;
         try WaitForLiveLog(reference, id, token);
         try RequestCancellation(reference, route, id, token);
@@ -35,15 +35,14 @@ public Class ReplayCancellation {
         string digest = "";
         int validationDocument = try Open();
         try {
-            var validation = try rpc.LegacyTool(validationDocument, "dockpipe.workflow.validate", Source, token);
+            var validation = try rpc.LegacyTool(validationDocument, "dockpipe.workflow.validate", try json.Encode(new WorkflowSubmission { Yaml = Source }, token), token);
             revision = try Text(validation, "revision_id");
             digest = try Text(validation, "digest");
         } finally {
             json.Close(validationDocument);
         }
 
-        string quotedRevision = try ReplayJson.Quote(revision);
-        string review = "{\"revision_id\":" + quotedRevision + ",\"digest\":" + (try ReplayJson.Quote(digest)) + "}";
+        string review = try json.Encode(ApprovalRequest(revision, digest), token);
         int approvalDocument = try Open();
         string approval = "";
         try {
@@ -55,8 +54,8 @@ public Class ReplayCancellation {
 
         int runDocument = try Open();
         try {
-            string request = "{\"revision_id\":" + quotedRevision + ",\"target\":\"local\",\"approval_id\":"
-                + (try ReplayJson.Quote(approval)) + ",\"idempotency_key\":\"pipeserve-native-cancellation\"}";
+            string request = try json.Encode(
+                StartWorkflowRequest(revision, "local", approval, "pipeserve-native-cancellation"), token);
             var run = try rpc.Rest(runDocument, false, "POST", "/api/v1/runs", request, 202, token);
             if ((try Text(run, "status")) != "running")
                 return Result<string,string>.Failure("cancellable workflow was not accepted");
@@ -151,7 +150,7 @@ public Class ReplayCancellation {
     }
 
     private Result<void,string> VerifyEvents(string route, string id, CancellationToken token) {
-        string input = "{\"run_id\":" + (try ReplayJson.Quote(id)) + ",\"after\":1}";
+        string input = try json.Encode(new RunQuery { RunId = id, After = 1 }, token);
         int document = try Open();
         try {
             var resumed = try rpc.LegacyTool(document, "dockpipe.run.events", input, token);
@@ -176,7 +175,7 @@ public Class ReplayCancellation {
     }
 
     private Result<void,string> VerifyBroker(string id, CancellationToken token) {
-        string input = "{\"run_id\":" + (try ReplayJson.Quote(id)) + ",\"summary\":true}";
+        string input = try json.Encode(new RunQuery { RunId = id, Summary = true }, token);
         int document = try Open();
         try {
             var content = try rpc.LegacyTool(document, "dockpipe.run.monitor", input, token);

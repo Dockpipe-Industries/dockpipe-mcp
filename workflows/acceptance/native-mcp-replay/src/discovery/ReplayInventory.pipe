@@ -74,7 +74,7 @@ public Class ReplayInventory {
                     return Result<int,string>.Failure("discovery returned an empty cursor");
                 if (!cursors.Add(cursor))
                     return Result<int,string>.Failure("discovery repeated a cursor");
-                parameters = "{\"cursor\":" + (try ReplayJson.Quote(cursor)) + "}";
+                parameters = try json.Encode(DiscoveryQuery(cursor), token);
             } finally {
                 json.Close(document);
             }

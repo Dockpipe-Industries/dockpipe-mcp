@@ -18,10 +18,10 @@ public Class ReviewedCli {
         this.approver = approver;
     }
 
-    public Result<CliRevision,string> Prepare(string arguments, CancellationToken token) {
+    public Result<CliRevision,string> Prepare(List<string> arguments, CancellationToken token) {
         int document = try json.Open();
         try {
-            string input = "{\"arguments\":" + arguments + "}";
+            string input = try Encode(ReviewedCommand(arguments), token);
             var reply = try wire.Call(document, "dockpipe.cli.prepare", input, token);
             var command = try json.Member(reply, "structuredContent");
             var revision = try ReadRevision(command);
@@ -57,19 +57,19 @@ public Class ReviewedCli {
         }
     }
 
-    public Result<void,string> ExactArguments(CliRevision revision, string arguments, CancellationToken token) {
+    public Result<void,string> ExactArguments(CliRevision revision, List<string> arguments, CancellationToken token) {
         int document = try json.Open();
         try {
             var details = try Details(document, revision, token);
             var command = try json.Member(details, "command");
             var stored = try json.Member(command, "arguments");
-            int expectedDocument = try json.Open();
-            try {
-                var expected = try json.Read(expectedDocument, ByteBuffer.FromUtf8(arguments), token);
-                return json.Match(expected, stored, "reviewed CLI arguments", token);
-            } finally {
-                json.Close(expectedDocument);
+            if (try reader.Kind(stored) != JsonKind.Array || try reader.Count(stored) != arguments.Count)
+                return Result<void,string>.Failure("reviewed CLI arguments changed count");
+            for (int index = 0; index < arguments.Count; index = index + 1) {
+                if ((try json.Text(try reader.At(stored, index))) != arguments.At(index))
+                    return Result<void,string>.Failure("reviewed CLI argument changed at position " + string.FromInt(index));
             }
+            return Result<void,string>.Success();
         } finally {
             json.Close(document);
         }
@@ -81,8 +81,9 @@ public Class ReviewedCli {
             var details = try Details(document, revision, token);
             var delivery = try json.Member(details, "workspace_delivery");
             var bundle = try json.Member(delivery, "bundle");
-            var pins = try json.Render(try json.Member(bundle, "package_dependency_digests"), token);
-            if (pins.DecodeUtf8() != "{\"dependency\":" + (try FixtureJson.Quote(digest)) + "}")
+            var pins = try json.Member(bundle, "package_dependency_digests");
+            if (try reader.Kind(pins) != JsonKind.Object || try reader.Count(pins) != 1 ||
+                (try Text(pins, "dependency")) != digest)
                 return Result<void,string>.Failure("operator review omitted the pinned dependency archive");
             return Result<void,string>.Success();
         } finally {
@@ -93,7 +94,7 @@ public Class ReviewedCli {
     public Result<CliResult,string> Start(CliRevision revision, string tool, string idempotency, CancellationToken token) {
         int deniedDocument = try json.Open();
         try {
-            var denied = try wire.RejectedTool(deniedDocument, tool, StartInput(revision, "", idempotency), token);
+            var denied = try wire.RejectedTool(deniedDocument, tool, try EncodeStart(revision, "", idempotency, token), token);
             var first = try reader.At(try json.Member(denied, "content"), 0);
             if ((try json.Text(try json.Member(first, "text"))) != "a current approval for this revision is required")
                 return Result<CliResult,string>.Failure("unapproved MCP invocation returned a different rejection");
@@ -104,8 +105,7 @@ public Class ReviewedCli {
         int approvalDocument = try json.Open();
         string approval = "";
         try {
-            string input = "{\"revision_id\":" + (try FixtureJson.Quote(revision.id))
-                + ",\"digest\":" + (try FixtureJson.Quote(revision.digest)) + "}";
+            string input = try Encode(ReviewedApprovalRequest(revision.id, revision.digest), token);
             var approved = try wire.RequestAs(approvalDocument, approver, "POST", "/api/v1/approvals", input, 201, token);
             approval = try Text(approved, "id");
         } finally {
@@ -115,7 +115,7 @@ public Class ReviewedCli {
         int runDocument = try json.Open();
         string id = "";
         try {
-            var reply = try wire.Call(runDocument, tool, StartInput(revision, approval, idempotency), token);
+            var reply = try wire.Call(runDocument, tool, try EncodeStart(revision, approval, idempotency, token), token);
             var run = try json.Member(reply, "structuredContent");
             id = try Text(run, "id");
         } finally {
@@ -126,7 +126,7 @@ public Class ReviewedCli {
     }
 
     private Result<CliResult,string> AwaitRun(string id, CancellationToken token) {
-        string reference = "{\"run_id\":" + (try FixtureJson.Quote(id)) + "}";
+        string reference = try Encode(new ReviewedRunQuery { RunId = id }, token);
         var deadline = Tcp.DeadlineAfter(10000);
         while (Tcp.DeadlineAfter(1).deadline < deadline.deadline) {
             int document = try json.Open();
@@ -153,7 +153,7 @@ public Class ReviewedCli {
     private Result<void,string> VerifyMonitor(string id, CancellationToken token) {
         int document = try json.Open();
         try {
-            string input = "{\"run_id\":" + (try FixtureJson.Quote(id)) + ",\"summary\":true}";
+            string input = try Encode(new ReviewedRunQuery { RunId = id, Summary = true }, token);
             var monitor = try wire.Tool(document, "dockpipe.run.monitor", input, token);
             if ((try Text(monitor, "id")) != id || (try Text(monitor, "status")) != "success")
                 return Result<void,string>.Failure("approved CLI run was absent from the signed monitor");
@@ -174,9 +174,53 @@ public Class ReviewedCli {
         return Result<CliRevision,string>.Success(CliRevision(id, digest));
     }
 
-    private static pure string StartInput(CliRevision revision, string approval, string idempotency)
-        => "{\"revision_id\":\"" + revision.id + "\",\"target\":\"local\",\"approval_id\":\"" + approval
-            + "\",\"idempotency_key\":\"" + idempotency + "\"}";
+    private Result<string,string> EncodeStart(CliRevision revision, string approval, string idempotency,
+                                              CancellationToken token)
+        => Encode(ReviewedRunRequest(revision.id, "local", approval, idempotency), token);
 
     private Result<string,string> Text(JsonNode node, string name) => json.Text(try json.Member(node, name));
+
+    private Result<string,string> Encode(ReviewedCommand request, CancellationToken token) {
+        var output = Json.CreateValueOutput(reader, 16384);
+        try {
+            var codec = new ReviewedCommandJsonCodec(reader, output);
+            var encoded = try codec.Encode(request, false, token);
+            return Result<string,string>.Success(encoded.DecodeUtf8());
+        } finally {
+            Json.ReleaseValueOutput(output);
+        }
+    }
+
+    private Result<string,string> Encode(ReviewedApprovalRequest request, CancellationToken token) {
+        var output = Json.CreateValueOutput(reader, 16384);
+        try {
+            var codec = new ReviewedApprovalRequestJsonCodec(reader, output);
+            var encoded = try codec.Encode(request, false, token);
+            return Result<string,string>.Success(encoded.DecodeUtf8());
+        } finally {
+            Json.ReleaseValueOutput(output);
+        }
+    }
+
+    private Result<string,string> Encode(ReviewedRunRequest request, CancellationToken token) {
+        var output = Json.CreateValueOutput(reader, 16384);
+        try {
+            var codec = new ReviewedRunRequestJsonCodec(reader, output);
+            var encoded = try codec.Encode(request, false, token);
+            return Result<string,string>.Success(encoded.DecodeUtf8());
+        } finally {
+            Json.ReleaseValueOutput(output);
+        }
+    }
+
+    private Result<string,string> Encode(ReviewedRunQuery request, CancellationToken token) {
+        var output = Json.CreateValueOutput(reader, 16384);
+        try {
+            var codec = new ReviewedRunQueryJsonCodec(reader, output);
+            var encoded = try codec.Encode(request, false, token);
+            return Result<string,string>.Success(encoded.DecodeUtf8());
+        } finally {
+            Json.ReleaseValueOutput(output);
+        }
+    }
 }

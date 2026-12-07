@@ -6,10 +6,7 @@ import PipeLang.Json;
 public Class ReplayApproval {
     private const string Source = "name: transport-contract\nsteps:\n  - kind: host\n    cmd: |\n"
         + "      sleep 4\n      printf 'dockpipe-transport-contract\\n'\n";
-    private const string EncodedSource = "name: transport-contract\\nsteps:\\n  - kind: host\\n    cmd: |\\n"
-        + "      sleep 4\\n      printf 'dockpipe-transport-contract\\\\n'\\n";
     private const string ArtifactSource = "      head -c 262144 /dev/zero > \"$DOCKPIPE_ARTIFACT_ROOT/wire.bin\"\n#";
-    private const string EncodedArtifactSource = "      head -c 262144 /dev/zero > \\\"$DOCKPIPE_ARTIFACT_ROOT/wire.bin\\\"\\n#";
 
     private JsonReader reader;
     private ReplayJson json;
@@ -34,20 +31,22 @@ public Class ReplayApproval {
         try RejectInvalidSource(token);
 
         string yaml = Source;
-        string encoded = EncodedSource;
-        string suffix = "";
         if (artifact) {
             string padding = Padding(15360 - ByteBuffer.FromUtf8(Source + ArtifactSource).Length);
             yaml = Source + ArtifactSource + padding;
-            encoded = EncodedSource + EncodedArtifactSource + padding;
-            suffix = ",\"artifacts\":[\"wire.bin\"]";
         }
 
         int document = try json.Open();
         string revision = "";
         string digest = "";
         try {
-            var validation = try rpc.LegacyTool(document, "dockpipe.workflow.validate", "{\"yaml\":\"" + encoded + "\"" + suffix + "}", token);
+            var submission = new WorkflowSubmission { Yaml = yaml };
+            if (artifact) {
+                var artifacts = List<string>.Empty();
+                artifacts.Add("wire.bin");
+                submission = new WorkflowSubmission { Yaml = yaml, Artifacts = artifacts };
+            }
+            var validation = try rpc.LegacyTool(document, "dockpipe.workflow.validate", try json.Encode(submission, token), token);
             revision = try json.Text(try json.Member(validation, "revision_id"));
             digest = try json.Text(try json.Member(validation, "digest"));
             if (revision == "" || digest == "")
@@ -56,7 +55,7 @@ public Class ReplayApproval {
             json.Close(document);
         }
 
-        string reference = "{\"revision_id\":" + (try ReplayJson.Quote(revision)) + "}";
+        string reference = try json.Encode(RevisionReference(revision), token);
         var worker = try CheckPlan(revision, reference, digest, token);
         try CheckRetainedSource(revision, reference, yaml, token);
         try CheckPending(revision, reference, digest, worker, token);
@@ -67,7 +66,7 @@ public Class ReplayApproval {
     private Result<void,string> RejectInvalidSource(CancellationToken token) {
         int document = try json.Open();
         try {
-            var result = try rpc.LegacyTool(document, "dockpipe.workflow.validate", "{\"yaml\":\"steps: [\"}", token);
+            var result = try rpc.LegacyTool(document, "dockpipe.workflow.validate", try json.Encode(new WorkflowSubmission { Yaml = "steps: [" }, token), token);
             var revision = try reader.FindMember(result, "revision_id");
             var diagnostics = try json.Member(result, "diagnostics");
             if (try reader.Count(diagnostics) == 0)
@@ -143,8 +142,8 @@ public Class ReplayApproval {
     }
 
     private Result<string,string> IssueApproval(string revision, string digest, bool artifact, CancellationToken token) {
-        string request = try StartInput(revision, "", artifact);
-        string input = "{\"revision_id\":" + (try ReplayJson.Quote(revision)) + ",\"digest\":" + (try ReplayJson.Quote(digest)) + "}";
+        string request = try StartInput(revision, "", artifact, token);
+        string input = try json.Encode(ApprovalRequest(revision, digest), token);
         int deniedDocument = try json.Open();
         try {
             var rejected = try rpc.Rest(deniedDocument, false, "POST", "/api/v1/runs", request, 403, token);
@@ -184,7 +183,7 @@ public Class ReplayApproval {
                                                       CancellationToken token) {
         int document = try json.Open();
         try {
-            string input = try StartInput(revision, approval, artifact);
+            string input = try StartInput(revision, approval, artifact, token);
             var started = try rpc.LegacyTool(document, "dockpipe.workflow.run", input, token);
             string runId = try json.Text(try json.Member(started, "id"));
             if (runId == "" || (try json.Text(try json.Member(started, "status"))) != "running")
@@ -195,12 +194,11 @@ public Class ReplayApproval {
         }
     }
 
-    private static Result<string,string> StartInput(string revision, string approval, bool artifact) {
+    private Result<string,string> StartInput(string revision, string approval, bool artifact, CancellationToken token) {
         string suffix = "full";
         if (artifact)
             suffix = "preview";
-        return Result<string,string>.Success("{\"revision_id\":" + (try ReplayJson.Quote(revision)) + ",\"target\":\"local\","
-            + "\"approval_id\":" + (try ReplayJson.Quote(approval)) + ",\"idempotency_key\":\"pipeserve-native-approved-" + suffix + "\"}");
+        return json.Encode(StartWorkflowRequest(revision, "local", approval, "pipeserve-native-approved-" + suffix), token);
     }
 
     private static pure string Padding(int count) {

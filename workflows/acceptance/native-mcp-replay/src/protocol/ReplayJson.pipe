@@ -48,20 +48,184 @@ public Class ReplayJson {
         return Result<void,string>.Success();
     }
 
-    public static Result<string,string> Quote(string value) {
-        var encoded = ByteBuffer.FromUtf8(value);
-        if (encoded.Length > 4096)
-            return Result<string,string>.Failure("JSON fixture argument exceeded its limit");
-        var output = ByteBuffer.FromUtf8("\"");
-        for (int index = 0; index < encoded.Length; index = index + 1) {
-            int byte = int.FromUInt32(encoded.At(index));
-            if (byte < 32)
-                return Result<string,string>.Failure("JSON fixture argument contained a control byte");
-            if (byte == 34 || byte == 92)
-                output.Append(ByteBuffer.FromUtf8("\\"));
-            output.Append(encoded.Slice(index, 1));
+    public Result<string,string> EncodeTool(string name, string arguments, CancellationToken token) {
+        int document = try Open();
+        try {
+            var value = try Read(document, ByteBuffer.FromUtf8(arguments), token);
+            return Encode(ToolCallParameters(name, value), token);
+        } finally {
+            Close(document);
         }
-        output.Append(ByteBuffer.FromUtf8("\""));
-        return Result<string,string>.Success(output.DecodeUtf8());
+    }
+
+    public Result<string,string> EncodeEnvelope(int requestId, string method, string parameters, CancellationToken token) {
+        int document = try Open();
+        try {
+            var value = try Read(document, ByteBuffer.FromUtf8(parameters), token);
+            return Encode(RpcRequest("2.0", requestId, method, value), token);
+        } finally {
+            Close(document);
+        }
+    }
+
+    public Result<string,string> EncodeModernRequest(string? cursor, CancellationToken token)
+        => Encode(new ModernRequestParameters { Metadata = ClientMetadata(), Cursor = cursor }, token);
+
+    public Result<string,string> EncodeModernTool(string name, string arguments, CancellationToken token) {
+        int document = try Open();
+        try {
+            var value = try Read(document, ByteBuffer.FromUtf8(arguments), token);
+            var request = new ModernRequestParameters { Metadata = ClientMetadata(), Name = name, Arguments = value };
+            return Encode(request, token);
+        } finally {
+            Close(document);
+        }
+    }
+
+    private static pure ModernClientMetadata ClientMetadata()
+        => ModernClientMetadata(ReplayRpc.ModernVersion, ClientIdentity("dockpipe-modern-fixture", "1"),
+            Dictionary<string,string>.Empty());
+
+    public Result<string,string> Encode(RunQuery request, CancellationToken token) {
+        var output = Json.CreateValueOutput(reader, 16384);
+        try {
+            var codec = new RunQueryJsonCodec(reader, output);
+            var encoded = try codec.Encode(request, false, token);
+            return Result<string,string>.Success(encoded.DecodeUtf8());
+        } finally {
+            Json.ReleaseValueOutput(output);
+        }
+    }
+
+    public Result<string,string> Encode(RevisionReference request, CancellationToken token) {
+        var output = Json.CreateValueOutput(reader, 16384);
+        try {
+            var codec = new RevisionReferenceJsonCodec(reader, output);
+            var encoded = try codec.Encode(request, false, token);
+            return Result<string,string>.Success(encoded.DecodeUtf8());
+        } finally {
+            Json.ReleaseValueOutput(output);
+        }
+    }
+
+    public Result<string,string> Encode(WorkflowSubmission request, CancellationToken token) {
+        var output = Json.CreateValueOutput(reader, 16384);
+        try {
+            var codec = new WorkflowSubmissionJsonCodec(reader, output);
+            var encoded = try codec.Encode(request, false, token);
+            return Result<string,string>.Success(encoded.DecodeUtf8());
+        } finally {
+            Json.ReleaseValueOutput(output);
+        }
+    }
+
+    public Result<string,string> Encode(ApprovalRequest request, CancellationToken token) {
+        var output = Json.CreateValueOutput(reader, 16384);
+        try {
+            var codec = new ApprovalRequestJsonCodec(reader, output);
+            var encoded = try codec.Encode(request, false, token);
+            return Result<string,string>.Success(encoded.DecodeUtf8());
+        } finally {
+            Json.ReleaseValueOutput(output);
+        }
+    }
+
+    public Result<string,string> Encode(StartWorkflowRequest request, CancellationToken token) {
+        var output = Json.CreateValueOutput(reader, 16384);
+        try {
+            var codec = new StartWorkflowRequestJsonCodec(reader, output);
+            var encoded = try codec.Encode(request, false, token);
+            return Result<string,string>.Success(encoded.DecodeUtf8());
+        } finally {
+            Json.ReleaseValueOutput(output);
+        }
+    }
+
+    public Result<string,string> Encode(ArtifactQuery request, CancellationToken token) {
+        var output = Json.CreateValueOutput(reader, 16384);
+        try {
+            var codec = new ArtifactQueryJsonCodec(reader, output);
+            var encoded = try codec.Encode(request, false, token);
+            return Result<string,string>.Success(encoded.DecodeUtf8());
+        } finally {
+            Json.ReleaseValueOutput(output);
+        }
+    }
+
+    public Result<string,string> Encode(DiscoveryQuery request, CancellationToken token) {
+        var output = Json.CreateValueOutput(reader, 16384);
+        try {
+            var codec = new DiscoveryQueryJsonCodec(reader, output);
+            var encoded = try codec.Encode(request, false, token);
+            return Result<string,string>.Success(encoded.DecodeUtf8());
+        } finally {
+            Json.ReleaseValueOutput(output);
+        }
+    }
+
+    public Result<string,string> Encode(ReplayBrowserRequest request, CancellationToken token) {
+        var output = Json.CreateValueOutput(reader, 16384);
+        try {
+            var codec = new ReplayBrowserRequestJsonCodec(reader, output);
+            var encoded = try codec.Encode(request, false, token);
+            return Result<string,string>.Success(encoded.DecodeUtf8());
+        } finally {
+            Json.ReleaseValueOutput(output);
+        }
+    }
+
+    public Result<string,string> Encode(InitializeRequest request, CancellationToken token) {
+        var output = Json.CreateValueOutput(reader, 16384);
+        try {
+            var codec = new InitializeRequestJsonCodec(reader, output);
+            var encoded = try codec.Encode(request, false, token);
+            return Result<string,string>.Success(encoded.DecodeUtf8());
+        } finally {
+            Json.ReleaseValueOutput(output);
+        }
+    }
+
+    public Result<string,string> Encode(RpcNotification request, CancellationToken token) {
+        var output = Json.CreateValueOutput(reader, 16384);
+        try {
+            var codec = new RpcNotificationJsonCodec(reader, output);
+            var encoded = try codec.Encode(request, false, token);
+            return Result<string,string>.Success(encoded.DecodeUtf8());
+        } finally {
+            Json.ReleaseValueOutput(output);
+        }
+    }
+
+    private Result<string,string> Encode(RpcRequest request, CancellationToken token) {
+        var output = Json.CreateValueOutput(reader, 16384);
+        try {
+            var codec = new RpcRequestJsonCodec(reader, output);
+            var encoded = try codec.Encode(request, false, token);
+            return Result<string,string>.Success(encoded.DecodeUtf8());
+        } finally {
+            Json.ReleaseValueOutput(output);
+        }
+    }
+
+    private Result<string,string> Encode(ToolCallParameters request, CancellationToken token) {
+        var output = Json.CreateValueOutput(reader, 16384);
+        try {
+            var codec = new ToolCallParametersJsonCodec(reader, output);
+            var encoded = try codec.Encode(request, false, token);
+            return Result<string,string>.Success(encoded.DecodeUtf8());
+        } finally {
+            Json.ReleaseValueOutput(output);
+        }
+    }
+
+    private Result<string,string> Encode(ModernRequestParameters request, CancellationToken token) {
+        var output = Json.CreateValueOutput(reader, 16384);
+        try {
+            var codec = new ModernRequestParametersJsonCodec(reader, output);
+            var encoded = try codec.Encode(request, false, token);
+            return Result<string,string>.Success(encoded.DecodeUtf8());
+        } finally {
+            Json.ReleaseValueOutput(output);
+        }
     }
 }

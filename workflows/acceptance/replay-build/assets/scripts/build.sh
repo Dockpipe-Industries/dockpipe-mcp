@@ -122,6 +122,7 @@ cp -R "$pipeserve/native-client/src" "$project/native-client/src"
 for fixture in native-http-client native-mcp-fixture native-mcp-replay; do
     cp -R "$fixtures/$fixture" "$project/tests/$fixture"
 done
+cp "$fixtures/replay-build/assets/compiler-budget.json" "$project/tests/mcp-compiler-budget.json"
 cp "$pipeserve/LICENSE" "$project/LICENSE"
 
 write_config() {

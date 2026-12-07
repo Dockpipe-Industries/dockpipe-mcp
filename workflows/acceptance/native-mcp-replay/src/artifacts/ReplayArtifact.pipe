@@ -33,7 +33,7 @@ public Class ReplayArtifact {
     }
 
     private Result<void,string> VerifyManifest(string runId, CancellationToken token) {
-        string input = "{\"id\":" + (try ReplayJson.Quote(runId)) + "}";
+        string input = try json.Encode(new ArtifactQuery { Id = runId }, token);
         int mcpDocument = try json.Open();
         try {
             var tool = try rpc.LegacyTool(mcpDocument, "dockpipe.run.artifacts.list", input, token);
@@ -62,8 +62,9 @@ public Class ReplayArtifact {
             return Result<int,string>.Failure("invalid artifact offset");
 
         string runId = try RunId(token);
-        string input = "{\"id\":" + (try ReplayJson.Quote(runId)) + ",\"path\":\"wire.bin\",\"offset\":"
-            + string.FromInt(offset) + ",\"limit\":" + string.FromInt(PageBytes) + "}";
+        string input = try json.Encode(new ArtifactQuery {
+            Id = runId, Path = "wire.bin", Offset = offset, Limit = PageBytes
+        }, token);
         int restDocument = try json.Open();
         try {
             var rest = try rpc.Rest(restDocument, false, "POST", ReadRoute, input, 200, token);

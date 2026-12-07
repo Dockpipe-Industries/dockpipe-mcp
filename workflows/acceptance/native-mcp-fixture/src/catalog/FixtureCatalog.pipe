@@ -21,12 +21,15 @@ public Class FixtureCatalog {
         try File.WriteBytesAtomic(directory + "/" + Filename, content, MaximumArchiveBytes, token);
         var workflows = List<CatalogWorkflow>.Empty();
         workflows.Add(CatalogWorkflow("dockpipe-mcp", "0.1.0", Filename, digest, content.Length));
+        var manifest = CatalogManifest(1, CatalogPackages(workflows));
         var service = Json.CreateReader();
+        var output = Json.CreateValueOutput(service, 4096);
         try {
-            var json = new FixtureJson(service);
-            string manifest = try json.Encode(CatalogManifest(1, CatalogPackages(workflows)), token);
-            try File.WriteBytesAtomic(directory + "/catalog.json", ByteBuffer.FromUtf8(manifest), 4096, token);
+            var codec = new CatalogManifestJsonCodec(service, output);
+            var bytes = try codec.Encode(manifest, false, token);
+            try File.WriteBytesAtomic(directory + "/catalog.json", bytes, 4096, token);
         } finally {
+            Json.ReleaseValueOutput(output);
             Json.ReleaseReader(service);
         }
 

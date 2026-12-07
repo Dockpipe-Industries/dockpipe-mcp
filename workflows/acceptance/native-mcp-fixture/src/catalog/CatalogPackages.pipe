@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-module PipeServe.McpFixtureSupport;
+module PipeServe.McpFixture;
 
 public Record CatalogPackages {
     public List<CatalogWorkflow> Workflows;

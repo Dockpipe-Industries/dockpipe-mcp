@@ -68,7 +68,7 @@ public Class RegistryControls {
         int providerDocument = try json.Open();
         try {
             string tool = "dockpipe.dependency.provider.inspect";
-            string input = "{\"resolver\":\"fixture.provider\"}";
+            string input = try Encode(ProviderQuery("fixture.provider"), token);
             var result = try wire.Tool(providerDocument, tool, input, token);
             var identity = try json.Render(result, token);
             if (identity.DecodeUtf8() != "{\"id\":\"fixture.provider\",\"version\":\"1.0.0\"}")
@@ -117,14 +117,15 @@ public Class RegistryControls {
     private Result<void,string> ProcessActivity(CancellationToken token) {
         int listDocument = try json.Open();
         try {
-            var page = try wire.Tool(listDocument, "dockpipe.system.processes.list", "{\"limit\":1}", token);
+            string query = try Encode(ProcessPageQuery(1), token);
+            var page = try wire.Tool(listDocument, "dockpipe.system.processes.list", query, token);
             var processes = try json.Member(page, "processes");
             if (try reader.Count(processes) == 0)
                 return Result<void,string>.Failure("serving host process page was empty");
             var process = try reader.At(processes, 0);
-            var pid = try json.Render(try json.Member(process, "pid"), token);
-            var start = try json.Render(try json.Member(process, "start_token"), token);
-            string input = "{\"pid\":" + pid.DecodeUtf8() + ",\"start_token\":" + start.DecodeUtf8() + "}";
+            int pid = try reader.Int64Value(try json.Member(process, "pid"));
+            string start = try Text(process, "start_token");
+            string input = try Encode(ProcessIdentity(pid, start), token);
             int restDocument = try json.Open();
             try {
                 var actual = try wire.Rest(restDocument, "dockpipe.system.processes.inspect", input, token);
@@ -161,10 +162,11 @@ public Class RegistryControls {
         string initial = try FixtureDigest.Hash(contents, token);
         try File.WriteBytesAtomic(path, contents, 4096, token);
 
-        string reference = "{\"path\":\"access-matrix-fixture.yaml\"}";
+        var reference = PolicyReference("access-matrix-fixture.yaml");
+        string inspection = try Encode(reference, token);
         int matrixDocument = try json.Open();
         try {
-            var matrix = try wire.Tool(matrixDocument, "dockpipe.environment.access.inspect", reference, token);
+            var matrix = try wire.Tool(matrixDocument, "dockpipe.environment.access.inspect", inspection, token);
             var encoded = try json.Render(matrix, token);
             var credential = ByteBuffer.FromUtf8("cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc");
             if ((try Text(matrix, "sha256")) != initial || encoded.IndexOf(credential, 0) >= 0)
@@ -173,17 +175,27 @@ public Class RegistryControls {
             json.Close(matrixDocument);
         }
 
-        string grants = "[{\"feature\":\"files.read\",\"roots\":[\"new-root\"]}]";
-        string input = "{\"reference\":" + reference + ",\"sha256\":" + (try FixtureJson.Quote(initial))
-            + ",\"edits\":[{\"index\":0,\"grants\":" + grants + "}]}";
+        var roots = List<string>.Empty();
+        roots.Add("new-root");
+        var grants = List<PolicyGrant>.Empty();
+        grants.Add(PolicyGrant("files.read", roots));
+        var edits = List<PolicyEdit>.Empty();
+        edits.Add(PolicyEdit(0, grants));
+        string input = try Encode(PolicyPreview(reference, initial, edits), token);
         int previewDocument = try json.Open();
         try {
             string tool = "dockpipe.environment.access.preview";
             var preview = try wire.Tool(previewDocument, tool, input, token);
             var proposed = try json.Member(preview, "proposed");
             var first = try reader.At(try json.Member(proposed, "rules"), 0);
-            var edited = try json.Render(try json.Member(first, "grants"), token);
-            if ((try Text(proposed, "sha256")) == initial || edited.DecodeUtf8() != grants)
+            var edited = try json.Member(first, "grants");
+            if (try reader.Count(edited) != 1)
+                return Result<void,string>.Failure("Access Matrix preview returned the wrong grants");
+            var grant = try reader.At(edited, 0);
+            var editedRoots = try json.Member(grant, "roots");
+            if ((try Text(proposed, "sha256")) == initial || try reader.Count(grant) != 2 ||
+                (try Text(grant, "feature")) != "files.read" || try reader.Count(editedRoots) != 1 ||
+                (try json.Text(try reader.At(editedRoots, 0))) != "new-root")
                 return Result<void,string>.Failure("Access Matrix preview returned the wrong grants or hash");
 
             try MatchRest(preview, tool, input, token);
@@ -229,4 +241,59 @@ public Class RegistryControls {
         => json.Match(try json.Member(left, name), try json.Member(right, name), name, token);
 
     private Result<string,string> Text(JsonNode node, string name) => json.Text(try json.Member(node, name));
+
+    private Result<string,string> Encode(ProviderQuery request, CancellationToken token) {
+        var output = Json.CreateValueOutput(reader, 16384);
+        try {
+            var codec = new ProviderQueryJsonCodec(reader, output);
+            var encoded = try codec.Encode(request, false, token);
+            return Result<string,string>.Success(encoded.DecodeUtf8());
+        } finally {
+            Json.ReleaseValueOutput(output);
+        }
+    }
+
+    private Result<string,string> Encode(ProcessPageQuery request, CancellationToken token) {
+        var output = Json.CreateValueOutput(reader, 16384);
+        try {
+            var codec = new ProcessPageQueryJsonCodec(reader, output);
+            var encoded = try codec.Encode(request, false, token);
+            return Result<string,string>.Success(encoded.DecodeUtf8());
+        } finally {
+            Json.ReleaseValueOutput(output);
+        }
+    }
+
+    private Result<string,string> Encode(ProcessIdentity request, CancellationToken token) {
+        var output = Json.CreateValueOutput(reader, 16384);
+        try {
+            var codec = new ProcessIdentityJsonCodec(reader, output);
+            var encoded = try codec.Encode(request, false, token);
+            return Result<string,string>.Success(encoded.DecodeUtf8());
+        } finally {
+            Json.ReleaseValueOutput(output);
+        }
+    }
+
+    private Result<string,string> Encode(PolicyReference request, CancellationToken token) {
+        var output = Json.CreateValueOutput(reader, 16384);
+        try {
+            var codec = new PolicyReferenceJsonCodec(reader, output);
+            var encoded = try codec.Encode(request, false, token);
+            return Result<string,string>.Success(encoded.DecodeUtf8());
+        } finally {
+            Json.ReleaseValueOutput(output);
+        }
+    }
+
+    private Result<string,string> Encode(PolicyPreview request, CancellationToken token) {
+        var output = Json.CreateValueOutput(reader, 16384);
+        try {
+            var codec = new PolicyPreviewJsonCodec(reader, output);
+            var encoded = try codec.Encode(request, false, token);
+            return Result<string,string>.Success(encoded.DecodeUtf8());
+        } finally {
+            Json.ReleaseValueOutput(output);
+        }
+    }
 }

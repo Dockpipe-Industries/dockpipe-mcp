@@ -25,7 +25,7 @@ public Class ReplayRun {
     }
 
     private Result<int,string> Verify(ReviewedRun run, bool artifact, CancellationToken token) {
-        string reference = "{\"run_id\":" + (try ReplayJson.Quote(run.id)) + "}";
+        string reference = try json.Encode(new RunQuery { RunId = run.id }, token);
         string route = "/api/v1/runs/" + run.id;
         try FirstEvent(reference, run.id, token);
         try Reconcile(run, reference, route, token);
@@ -56,7 +56,7 @@ public Class ReplayRun {
         try rpc.Negotiate(token);
         int approvalDocument = try json.Open();
         try {
-            string input = "{\"revision_id\":" + (try ReplayJson.Quote(run.revision)) + "}";
+            string input = try json.Encode(RevisionReference(run.revision), token);
             var review = try rpc.LegacyTool(approvalDocument, "dockpipe.approval.status", input, token);
             if ((try Text(review, "status")) != "consumed" || (try Text(review, "run_id")) != run.id)
                 return Result<void,string>.Failure("reconnected client could not reconcile approval consumption");
@@ -124,7 +124,7 @@ public Class ReplayRun {
     }
 
     private Result<void,string> VerifyEvents(string id, string route, CancellationToken token) {
-        string input = "{\"run_id\":" + (try ReplayJson.Quote(id)) + ",\"after\":1}";
+        string input = try json.Encode(new RunQuery { RunId = id, After = 1 }, token);
         string eventsRoute = route + "/events?after=1";
         try rpc.Unauthorized("GET", eventsRoute, "", token);
 
@@ -149,9 +149,9 @@ public Class ReplayRun {
 
     private Result<void,string> VerifyBroker(ReviewedRun run, bool artifact, CancellationToken token) {
         string route = "/api/v1/capabilities/dockpipe.run.monitor";
-        string id = try ReplayJson.Quote(run.id);
-        string input = "{\"run_id\":" + id + ",\"summary\":true}";
-        try rpc.Unauthorized("POST", route, "{\"run_id\":" + id + "}", token);
+        string reference = try json.Encode(new RunQuery { RunId = run.id }, token);
+        string input = try json.Encode(new RunQuery { RunId = run.id, Summary = true }, token);
+        try rpc.Unauthorized("POST", route, reference, token);
         int document = try json.Open();
         try {
             var content = try rpc.LegacyTool(document, "dockpipe.run.monitor", input, token);
@@ -174,7 +174,7 @@ public Class ReplayRun {
             }
 
             if (!artifact)
-                try VerifyFullBroker(summary, route, "{\"run_id\":" + id + "}", token);
+                try VerifyFullBroker(summary, route, reference, token);
             return Result<void,string>.Success();
         } finally {
             json.Close(document);

@@ -67,7 +67,9 @@ public Class FixtureCli {
             json.Close(mcpDocument);
         }
 
-        string arguments = "[\"init\",\"--gitignore\"]";
+        var arguments = List<string>.Empty();
+        arguments.Add("init");
+        arguments.Add("--gitignore");
         var revision = try cli.Prepare(arguments, token);
         try cli.ExactArguments(revision, arguments, token);
         var run = try cli.Start(revision, "dockpipe.cli.run", "pipeserve-native-cli-init", token);
@@ -82,10 +84,13 @@ public Class FixtureCli {
     private Result<void,string> RunPackage(CancellationToken token) {
         string archive = try packages.Workflow(false, token);
         string pin = try FixturePackages.Pin(archive, token);
-        var revision = try cli.PackageReview(PackageTool, "{" + (try Selection(archive, pin)) + "}", token);
-        string arguments = "[\"workflow\",\"run-package-reviewed\",\"--archive\"," + (try FixtureJson.Quote(archive))
-            + ",\"--entry\",\"" + FixturePackages.WorkflowEntry + "\",\"--workdir\"," + (try FixtureJson.Quote(scope))
-            + ",\"--expected-sha256\",\"" + pin + "\"]";
+        var selection = new ReviewedPackage { Archive = archive, Entry = FixturePackages.WorkflowEntry, ArchiveSha256 = pin };
+        var revision = try cli.PackageReview(PackageTool, try Encode(selection, token), token);
+        Array<string> invocation = ["workflow", "run-package-reviewed", "--archive", archive,
+            "--entry", FixturePackages.WorkflowEntry, "--workdir", scope, "--expected-sha256", pin];
+        var arguments = List<string>.Empty();
+        foreach (string argument in invocation)
+            arguments.Add(argument);
         try cli.ExactArguments(revision, arguments, token);
         var run = try cli.Start(revision, "dockpipe.workflow.run", "pipeserve-native-cli-package", token);
         if (ByteBuffer.FromUtf8(run.output).IndexOf(ByteBuffer.FromUtf8(FixturePackages.Message), 0) < 0)
@@ -96,11 +101,15 @@ public Class FixtureCli {
     private Result<void,string> ClonePackage(CancellationToken token) {
         string archive = try packages.Workflow(false, token);
         string pin = try FixturePackages.Pin(archive, token);
-        string selection = "{" + (try Selection(archive, pin)) + ",\"name\":\"reviewed-clone\"}";
-        var revision = try cli.PackageReview("dockpipe.package.prepare_clone", selection, token);
-        string arguments = "[\"workflow\",\"clone-package-reviewed\",\"--archive\"," + (try FixtureJson.Quote(archive))
-            + ",\"--entry\",\"" + FixturePackages.WorkflowEntry + "\",\"--expected-sha256\",\"" + pin
-            + "\",\"--workdir\"," + (try FixtureJson.Quote(scope)) + ",\"--name\",\"reviewed-clone\"]";
+        var selection = new ReviewedPackage {
+            Archive = archive, Entry = FixturePackages.WorkflowEntry, ArchiveSha256 = pin, Name = "reviewed-clone"
+        };
+        var revision = try cli.PackageReview("dockpipe.package.prepare_clone", try Encode(selection, token), token);
+        Array<string> invocation = ["workflow", "clone-package-reviewed", "--archive", archive,
+            "--entry", FixturePackages.WorkflowEntry, "--expected-sha256", pin, "--workdir", scope, "--name", "reviewed-clone"];
+        var arguments = List<string>.Empty();
+        foreach (string argument in invocation)
+            arguments.Add(argument);
         try cli.ExactArguments(revision, arguments, token);
         var run = try cli.Start(revision, "dockpipe.workflow.run", "pipeserve-native-cli-clone", token);
         var asset = try File.ReadBytes(scope + "/workflows/reviewed-clone/assets/message.txt", 4096, token);
@@ -113,9 +122,15 @@ public Class FixtureCli {
         string dependency = try packages.Dependency(false, token);
         string pin = try FixturePackages.Pin(dependency, token);
         string archive = try packages.Workflow(true, token);
-        string input = "{\"archive\":" + (try FixtureJson.Quote(archive)) + ",\"entry\":\"" + FixturePackages.WorkflowEntry
-            + "\",\"target\":\"host\",\"artifacts\":[\"report.txt\"],\"dependencies\":[{\"archive\":"
-            + (try FixtureJson.Quote(dependency)) + ",\"sha256\":\"" + pin + "\"}]}";
+        var dependencies = List<PackageDependency>.Empty();
+        dependencies.Add(PackageDependency(dependency, pin));
+        var artifacts = List<string>.Empty();
+        artifacts.Add("report.txt");
+        var selection = new ReviewedPackage {
+            Archive = archive, Entry = FixturePackages.WorkflowEntry, Target = "host",
+            Artifacts = artifacts, Dependencies = dependencies
+        };
+        string input = try Encode(selection, token);
         var revision = try cli.PackageReview(PackageTool, input, token);
         try cli.DependencyDigest(revision, pin, token);
         var replaced = try packages.Dependency(true, token);
@@ -126,7 +141,7 @@ public Class FixtureCli {
         try wire.Connect(token);
         int document = try json.Open();
         try {
-            string read = "{\"id\":" + (try FixtureJson.Quote(run.id)) + ",\"path\":\"report.txt\"}";
+            string read = try Encode(StagedArtifactQuery(run.id, "report.txt"), token);
             var artifact = try wire.Rest(document, "dockpipe.run.artifacts.read", read, token);
             var bytes = try wire.Decode(try json.Member(artifact, "data"), 4096, token);
             if (!(try reader.BoolValue(try json.Member(artifact, "done"))) || bytes.DecodeUtf8() != FixturePackages.DependencyMarker)
@@ -137,7 +152,27 @@ public Class FixtureCli {
         }
     }
 
-    private static Result<string,string> Selection(string archive, string pin)
-        => Result<string,string>.Success("\"archive\":" + (try FixtureJson.Quote(archive)) + ",\"entry\":\""
-            + FixturePackages.WorkflowEntry + "\",\"archive_sha256\":\"" + pin + "\"");
+
+
+    private Result<string,string> Encode(ReviewedPackage request, CancellationToken token) {
+        var output = Json.CreateValueOutput(reader, 16384);
+        try {
+            var codec = new ReviewedPackageJsonCodec(reader, output);
+            var encoded = try codec.Encode(request, false, token);
+            return Result<string,string>.Success(encoded.DecodeUtf8());
+        } finally {
+            Json.ReleaseValueOutput(output);
+        }
+    }
+
+    private Result<string,string> Encode(StagedArtifactQuery request, CancellationToken token) {
+        var output = Json.CreateValueOutput(reader, 16384);
+        try {
+            var codec = new StagedArtifactQueryJsonCodec(reader, output);
+            var encoded = try codec.Encode(request, false, token);
+            return Result<string,string>.Success(encoded.DecodeUtf8());
+        } finally {
+            Json.ReleaseValueOutput(output);
+        }
+    }
 }
