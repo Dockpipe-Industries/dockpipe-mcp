@@ -49,9 +49,9 @@ and REST. The installed check starts a fresh consumer project and installs
 the checksum-verified archive from a private HTTPS catalog.
 
 Hosted Linux x64 acceptance builds the runtime revision in
-`tooling/native-source.lock` through its own build workflow. Until the compiled
-PipeServe replay is available to the hosted job as a pinned bundle, CI runs
-`workflows/acceptance/baseline.yml`. That baseline uses the compiled descriptor
-verifier and the existing Python listener fixtures. The shipped workflow
-package launches the host directly and decodes DockPipe’s argument vector in
-PipeLang.
+`tooling/native-source.lock`, extracts the checksum-verified workflow package,
+and runs the MCP-owned replay with Chromium enabled. During cutover the job
+also runs `workflows/acceptance/baseline.yml` against the same runtime and
+package. That baseline uses the compiled descriptor verifier and the existing
+Python listener fixtures. The shipped workflow package launches the host
+directly and decodes DockPipe’s argument vector in PipeLang.
