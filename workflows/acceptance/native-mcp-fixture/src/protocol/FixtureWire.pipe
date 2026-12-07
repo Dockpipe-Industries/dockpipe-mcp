@@ -39,7 +39,7 @@ public Class FixtureWire {
                                             CancellationToken token) {
         string input = directory + "/browser-request.json";
         string output = directory + "/browser-response.json";
-        string parameters = "{\"name\":\"" + name + "\",\"arguments\":" + arguments + "}";
+        string parameters = try EncodeTool(name, arguments, token);
         try File.WriteBytesAtomic(input, ByteBuffer.FromUtf8(parameters), 16384, token);
         try Run(["legacy-rpc", origin, bearer, credentials, input, output], "0", 10000, token);
 
@@ -55,6 +55,24 @@ public Class FixtureWire {
         if (hasError != rejected)
             return Result<JsonNode,string>.Failure("unexpected MCP tool result for " + name);
         return Result<JsonNode,string>.Success(result);
+    }
+
+    private Result<string,string> EncodeTool(string name, string arguments, CancellationToken token) {
+        int document = try json.Open();
+        var output = Json.CreateValueOutput(reader, 16384);
+        try {
+            var value = try json.Read(document, ByteBuffer.FromUtf8(arguments), token);
+            try output.BeginObject();
+            try output.Name("name");
+            try output.WriteText(name);
+            try output.Name("arguments");
+            try output.WriteValue(value, token);
+            try output.EndObject();
+            return Result<string,string>.Success((try output.Finish(token)).DecodeUtf8());
+        } finally {
+            Json.ReleaseValueOutput(output);
+            json.Close(document);
+        }
     }
 
     public Result<JsonNode,string> Tool(int document, string name, string arguments, CancellationToken token) {

@@ -66,4 +66,15 @@ public Class FixtureJson {
         escaped.Add(34u);
         return Result<string,string>.Success(escaped.DecodeUtf8());
     }
+
+    public Result<string,string> Encode(CatalogManifest request, CancellationToken token) {
+        var output = Json.CreateValueOutput(reader, 16384);
+        try {
+            var codec = new CatalogManifestJsonCodec(reader, output);
+            var encoded = try codec.Encode(request, false, token);
+            return Result<string,string>.Success(encoded.DecodeUtf8());
+        } finally {
+            Json.ReleaseValueOutput(output);
+        }
+    }
 }

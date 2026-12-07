@@ -61,13 +61,3 @@ public model Class HostOptionsDecoder {
         });
     }
 }
-
-public Record HostOptions {
-    public bool showVersion = false;
-    public string certificateFile = "";
-    public string privateKeyFile = "";
-    public string clientAuthorityFile = "";
-    public string fingerprint = "";
-    public int backendPort = 0;
-    public int listenerPort = 0;
-}

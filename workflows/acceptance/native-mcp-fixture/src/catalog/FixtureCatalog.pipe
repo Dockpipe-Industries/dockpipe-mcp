@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 module PipeServe.McpFixture;
 
+import PipeLang.Json;
 import PipeServe.McpFixtureSupport;
 import PipeLang.Networking;
 import PipeLang.Processes;
@@ -18,9 +19,16 @@ public Class FixtureCatalog {
             return Result<void,string>.Failure("MCP workflow archive failed its SHA-256 pin");
 
         try File.WriteBytesAtomic(directory + "/" + Filename, content, MaximumArchiveBytes, token);
-        string manifest = "{\"schema\":1,\"packages\":{\"workflows\":[{\"name\":\"dockpipe-mcp\",\"version\":\"0.1.0\","
-            + "\"tarball\":\"" + Filename + "\",\"sha256\":\"" + digest + "\",\"size_bytes\":" + string.FromInt(content.Length) + "}]}}";
-        try File.WriteBytesAtomic(directory + "/catalog.json", ByteBuffer.FromUtf8(manifest), 4096, token);
+        var workflows = List<CatalogWorkflow>.Empty();
+        workflows.Add(CatalogWorkflow("dockpipe-mcp", "0.1.0", Filename, digest, content.Length));
+        var service = Json.CreateReader();
+        try {
+            var json = new FixtureJson(service);
+            string manifest = try json.Encode(CatalogManifest(1, CatalogPackages(workflows)), token);
+            try File.WriteBytesAtomic(directory + "/catalog.json", ByteBuffer.FromUtf8(manifest), 4096, token);
+        } finally {
+            Json.ReleaseReader(service);
+        }
 
         var startup = Process.Start(peer, [directory, credentials, Filename], directory, ["PATH=/usr/bin:/bin"], 4096, token);
         if (startup.outcome == ManagedProcessOutcome.Cancelled)
