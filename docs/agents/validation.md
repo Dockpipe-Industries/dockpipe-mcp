@@ -51,8 +51,6 @@ the checksum-verified archive from a private HTTPS catalog.
 
 Hosted Linux x64 acceptance builds the runtime revision in
 `tooling/native-source.lock`, extracts the checksum-verified workflow package,
-and runs the MCP-owned replay with Chromium enabled. During cutover the job
-also runs `workflows/acceptance/baseline.yml` against the same runtime and
-package. That baseline uses the existing Python listener fixtures and
-descriptor assertions. The shipped workflow package launches the host
+and runs the MCP-owned replay with Chromium enabled. The replay verifies
+the retained descriptor pins directly. The shipped workflow package launches the host
 directly and decodes DockPipe’s argument vector in PipeLang.

@@ -18,6 +18,16 @@ public Class ReplayCertificates {
         return FixtureDigest.Hash(der, token);
     }
 
+    public static Result<string,string> RandomToken(string directory, string openssl, CancellationToken token) {
+        var result = Process.Run(openssl, ["rand", "-hex", "24"], directory, 8000, 64, 1024, token);
+        if (result.outcome == ProcessOutcome.Cancelled)
+            return Result<string,string>.Cancelled("fixture credential generation cancelled");
+        if (result.outcome != ProcessOutcome.Exited || result.exitCode != 0 || result.cleanupError != 0 ||
+            result.stdout.Length != 49 || result.stdout.At(48) != 10u)
+            return Result<string,string>.Failure("could not generate the fixture credential");
+        return Result<string,string>.Success(result.stdout.Slice(0, 48).DecodeUtf8());
+    }
+
     private static Result<void,string> Identity(string openssl, string directory, string name, string extensions,
                                                 CancellationToken token) {
         string extensionFile = name + ".ext";

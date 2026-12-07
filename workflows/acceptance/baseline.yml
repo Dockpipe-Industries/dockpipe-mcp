@@ -1,8 +1,0 @@
-name: dockpipe-mcp-acceptance
-description: Verify a standalone host against the DockPipe REST service with two MCP clients.
-docker_preflight: false
-steps:
-  - id: wire-contract
-    kind: host
-    cwd: repo
-    cmd: python3 workflows/acceptance/assets/scripts/verify.py

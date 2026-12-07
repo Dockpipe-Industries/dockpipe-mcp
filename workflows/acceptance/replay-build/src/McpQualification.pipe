@@ -64,8 +64,9 @@ public Class McpQualification {
             try Verify("cli", [runtime, adapter, scratch, replay, openssl, "cli",
                 binaries + "/FixtureCli"], 180000, token);
         } else if (group == "browser") {
+            // Reserve time beyond the 150-second replay for certificates, readiness, and shutdown.
             try Verify("browser", [runtime, adapter, scratch, replay, openssl, "browser",
-                binaries + "/BrowserPeer", values.At(7), fixture], 170000, token);
+                binaries + "/BrowserPeer", values.At(7), fixture], 300000, token);
         } else {
             string archive = values.At(7);
             string pin = try ArchivePin(archive, token);

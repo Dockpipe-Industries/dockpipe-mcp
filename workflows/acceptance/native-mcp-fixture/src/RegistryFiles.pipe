@@ -102,7 +102,7 @@ public Class RegistryFiles {
         while (offset < original.Length && pages < 16) {
             read = "{\"action\":\"read-chunk\",\"path\":\"" + BinaryFile + "\",\"revision\":"
                 + (try FixtureJson.Quote(revision)) + ",\"offset\":" + string.FromInt(offset) + "}";
-            int count = try CheckChunk(original, offset, revision, read, token);
+            int count = try CheckChunk(original, offset, revision, read, pages < 2, token);
             offset = offset + count;
             pages = pages + 1;
         }
@@ -126,10 +126,10 @@ public Class RegistryFiles {
     }
 
     private Result<int,string> CheckChunk(ByteBuffer original, int offset, string revision, string input,
-                                          CancellationToken token) {
+                                          bool useMcp, CancellationToken token) {
         int document = try json.Open();
         try {
-            var chunk = try GetChunk(document, input, offset == 0, token);
+            var chunk = try GetChunk(document, input, useMcp, token);
             var data = try wire.Decode(try json.Member(chunk, "content"), 21848, token);
             if (data.Length == 0 || data.Length > 16384 || data.Length > original.Length - offset ||
                 data != original.Slice(offset, data.Length) || (try Text(chunk, "revision")) != revision)

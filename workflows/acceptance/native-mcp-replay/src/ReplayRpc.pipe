@@ -130,13 +130,23 @@ public Class ReplayRpc {
             bool jsonContent = false;
             foreach (ClientHeader header in response.headers) {
                 if (header.name == "content-type")
-                    jsonContent = header.value.DecodeUtf8() == "application/json";
+                    jsonContent = IsJsonMediaType(header.value);
             }
             if (!jsonContent)
                 return Result<int,string>.Failure("REST response omitted JSON content type");
         }
         try File.WriteBytesAtomic(arguments.At(6), response.body, 65536, token);
         return Result<int,string>.Success(0);
+    }
+
+    private static bool IsJsonMediaType(ByteBuffer value) {
+        int separator = value.IndexOf(ByteBuffer.FromUtf8(";"), 0);
+        int end = value.Length;
+        if (separator >= 0)
+            end = separator;
+        while (end > 0 && (value.At(end - 1) == 32u || value.At(end - 1) == 9u))
+            end = end - 1;
+        return value.Slice(0, end).DecodeUtf8() == "application/json";
     }
 
     public Result<void,string> Negotiate(CancellationToken token) => session.Connect(token);

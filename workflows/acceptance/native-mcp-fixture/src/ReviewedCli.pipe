@@ -94,6 +94,9 @@ public Class ReviewedCli {
         int deniedDocument = try json.Open();
         try {
             var denied = try wire.RejectedTool(deniedDocument, tool, StartInput(revision, "", idempotency), token);
+            var first = try reader.At(try json.Member(denied, "content"), 0);
+            if ((try json.Text(try json.Member(first, "text"))) != "a current approval for this revision is required")
+                return Result<CliResult,string>.Failure("unapproved MCP invocation returned a different rejection");
         } finally {
             json.Close(deniedDocument);
         }

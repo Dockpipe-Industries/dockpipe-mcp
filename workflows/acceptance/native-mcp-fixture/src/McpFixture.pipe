@@ -7,8 +7,8 @@ import PipeServe.Client.Native;
 import PipeServe.McpFixtureSupport;
 
 public Class McpFixture {
-    private const string Caller = "pipeserve-native-replay-synthetic-caller";
-    private const string Operator = "pipeserve-native-replay-synthetic-operator";
+    private string caller = "";
+    private string operatorToken = "";
     private const string InventoryCapabilities = "\"activity.read\",\"scope.read\",\"sessions.read\",\"workspaces.read\","
         + "\"catalog\",\"workflows.read\",\"workflows.run\",\"packages.read\",\"packages.catalog\",\"packages.install\","
         + "\"packages.remove\",\"packages.clone\",\"dependencies.review\",\"files.read\",\"files.write\",\"git.read\",\"git.write\","
@@ -88,8 +88,12 @@ public Class McpFixture {
     private Result<int,string> Qualify(CancellationToken token) {
         var privateDirectory = try Workspace.CreateDirectory(workspace, "credentials", token);
         string fingerprint = try ReplayCertificates.Create(privateDirectory, openssl, token);
-        try File.WriteBytesAtomic(callerFile, ByteBuffer.FromUtf8(Caller), 256, token);
-        try File.WriteBytesAtomic(operatorFile, ByteBuffer.FromUtf8(Operator), 256, token);
+        caller = try ReplayCertificates.RandomToken(privateDirectory, openssl, token);
+        operatorToken = try ReplayCertificates.RandomToken(privateDirectory, openssl, token);
+        if (caller == operatorToken)
+            return Result<int,string>.Failure("fixture credentials must be distinct");
+        try File.WriteBytesAtomic(callerFile, ByteBuffer.FromUtf8(caller), 256, token);
+        try File.WriteBytesAtomic(operatorFile, ByteBuffer.FromUtf8(operatorToken), 256, token);
 
         if (scenario == "browser")
             return WithBrowserPeer(fingerprint, token);
@@ -156,8 +160,8 @@ public Class McpFixture {
         var started = Process.Start(runtime, ["workflow", "serve", "--workdir", served, "--capabilities-file", config,
             "--run-store", runtimeDirectory + "/run-store", "--allow-submitted-workflows", "--allow-cli-invocations"],
             runtimeDirectory, ["PATH=/usr/bin:/bin", "HOME=" + runtimeDirectory, "XDG_STATE_HOME=" + runtimeDirectory,
-            "DOCKPIPE_GLOBAL_ROOT=" + globalRoot, "DOCKPIPE_API_TOKEN=" + Caller,
-            "DOCKPIPE_API_OPERATOR_TOKEN=" + Operator, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null"], 4096, token);
+            "DOCKPIPE_GLOBAL_ROOT=" + globalRoot, "DOCKPIPE_API_TOKEN=" + caller,
+            "DOCKPIPE_API_OPERATOR_TOKEN=" + operatorToken, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null"], 4096, token);
         if (started.outcome == ManagedProcessOutcome.Cancelled)
             return Result<int,string>.Cancelled("REST runtime launch cancelled");
         if (started.outcome != ManagedProcessOutcome.Started)
@@ -181,7 +185,7 @@ public Class McpFixture {
     private Result<int,string> WithAdapter(string origin, string directory, string fingerprint, string installed,
                                            string browserAddress, CancellationToken token) {
         var plain = new ClientRequest { origin = origin, target = "/mcp" };
-        plain.headers.Add(ClientHeader("Authorization", ByteBuffer.FromUtf8("Bearer " + Caller)));
+        plain.headers.Add(ClientHeader("Authorization", ByteBuffer.FromUtf8("Bearer " + caller)));
         var response = try HttpClient.Send(plain, token);
         if (response.status != 404)
             return Result<int,string>.Failure("REST runtime exposed an MCP endpoint");
@@ -201,7 +205,7 @@ public Class McpFixture {
                 credentials + "/server.key", authority, fingerprint, string.FromInt(endpoint.port)];
         }
         var started = Process.Start(target, args, directory, ["PATH=/usr/bin:/bin", "HOME=" + directory,
-            "XDG_STATE_HOME=" + directory, "DOCKPIPE_GLOBAL_ROOT=" + packageRoot, "DOCKPIPE_MCP_TOKEN=" + Caller],
+            "XDG_STATE_HOME=" + directory, "DOCKPIPE_GLOBAL_ROOT=" + packageRoot, "DOCKPIPE_MCP_TOKEN=" + caller],
             4096, token);
         if (started.outcome == ManagedProcessOutcome.Cancelled)
             return Result<int,string>.Cancelled("MCP adapter launch cancelled");

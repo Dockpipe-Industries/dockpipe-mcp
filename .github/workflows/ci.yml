@@ -147,17 +147,13 @@ jobs:
         if: matrix.runner == 'ubuntu-24.04'
         timeout-minutes: 15
         run: '"$DOCKPIPE_BIN" --workflow-file workflows/acceptance/bootstrap/config.yml'
-      - name: Verify standalone MCP against the retained wire baseline
-        if: matrix.runner == 'ubuntu-24.04'
-        timeout-minutes: 5
-        run: '"$DOCKPIPE_BIN" --workflow-file workflows/acceptance/baseline.yml'
       - name: Build the MCP-owned native replay
         if: matrix.runner == 'ubuntu-24.04'
         timeout-minutes: 50
         run: '"$DOCKPIPE_BIN" --workflow-file workflows/acceptance/replay-build/config.yml'
       - name: Verify the compiled MCP acceptance replay
         if: matrix.runner == 'ubuntu-24.04'
-        timeout-minutes: 21
+        timeout-minutes: 23
         run: '"$DOCKPIPE_BIN" --workflow-file workflows/acceptance/config.yml'
       - name: Upload the standalone archive and checksum
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

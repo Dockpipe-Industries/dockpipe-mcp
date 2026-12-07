@@ -64,4 +64,4 @@ run_group() {
 run_group workflows 450
 run_group inventory 155 "$archive" "$descriptors"
 run_group controls 370
-run_group browser 175 "$chromium"
+run_group browser 305 "$chromium"
