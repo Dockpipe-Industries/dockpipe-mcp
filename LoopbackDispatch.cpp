@@ -10,29 +10,26 @@ using pipelang::model::ByteBuffer;
 using Response = pipelang::model::Result<pipeserve::HttpResponse>;
 using rest::v1::TransferFailure;
 
-LoopbackDispatch::LoopbackDispatch(std::uint16_t servicePort, std::string callerToken, std::string operatorToken)
-    : caller_(servicePort, std::move(callerToken)), operator_(servicePort, std::move(operatorToken)) {
+LoopbackDispatch::LoopbackDispatch(std::uint16_t servicePort, std::string callerToken)
+    : caller_(servicePort, std::move(callerToken)) {
 }
 
-Response LoopbackDispatch::operator()(const Route& route, BearerRole role,
+Response LoopbackDispatch::operator()(const Route&, BearerRole role,
                                       const std::optional<WorkflowMutation>&,
                                       const pipeserve::HttpRequest& request) const {
-    if (role != BearerRole::Caller && role != BearerRole::Operator)
+    if (role != BearerRole::Caller)
         return Response::Failure("a verified DockPipe bearer role is required");
 
     rest::v1::Headers headers;
-    constexpr std::array fields{"accept", "content-type", "mcp-protocol-version", "mcp-session-id", "last-event-id"};
+    constexpr std::array fields{"accept", "content-type"};
     for (const auto* field : fields) {
         const auto value = request.headers.tryGet(field);
         if (value.has_value())
             headers.emplace_back(field, value.value());
     }
 
-    const auto& client = role == BearerRole::Operator ? operator_ : caller_;
     const auto& body = request.body.values();
-    auto transfer = route.operation == Operation::Mcp
-        ? client.ForwardMcpCompatibility(request.method, body, headers)
-        : client.Call(request.method, request.path, body, headers);
+    auto transfer = caller_.Call(request.method, request.path, body, headers);
     if (transfer.failure != TransferFailure::None) {
         const char* error = transfer.failure == TransferFailure::ResponseTooLarge
             ? "{\"error\":\"DockPipe response exceeds PipeServe preview bounds\"}\n"

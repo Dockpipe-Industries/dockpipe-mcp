@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpRegistry;
+
+import PipeLang.Json;
+
+public json(snake_case) Record RegistryFileRequest {
+    public string Action;
+    public string Path;
+    public string? Revision;
+    public FileSearch? Search;
+    public int? Offset;
+    public List<IndexedFilePatch>? Patches;
+}

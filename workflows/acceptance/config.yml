@@ -1,0 +1,8 @@
+name: dockpipe-mcp-native-acceptance
+description: Replay the direct and installed MCP contracts with the compiled PipeServe fixtures.
+docker_preflight: false
+steps:
+  - id: native-wire-contract
+    kind: host
+    cwd: repo
+    cmd: sh workflows/acceptance/assets/scripts/native-replay.sh

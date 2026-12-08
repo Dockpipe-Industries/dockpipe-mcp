@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpFixture;
+
+public Class FixtureOptions {
+    public string runtime;
+    public string adapter;
+    public string scratchParent;
+    public string executable;
+    public string openssl;
+    public FixtureScenario scenario;
+    public string wireScenario;
+    public string catalog = "";
+    public string archive = "";
+    public string archiveDigest = "";
+    public string expectedMap = "";
+    public string browserPeer = "";
+    public string chromium = "";
+    public string fixtureExecutable = "";
+    public string registry = "";
+
+    private FixtureOptions(Array<string> arguments, FixtureScenario scenario) {
+        this.runtime = arguments.At(0);
+        this.adapter = arguments.At(1);
+        this.scratchParent = arguments.At(2);
+        this.executable = arguments.At(3);
+        this.openssl = arguments.At(4);
+        this.wireScenario = arguments.At(5);
+        this.scenario = scenario;
+
+        if (scenario == FixtureScenario.Inventory) {
+            this.catalog = arguments.At(6);
+            this.archive = arguments.At(7);
+            this.archiveDigest = arguments.At(8);
+            this.expectedMap = arguments.At(9);
+        } else if (scenario == FixtureScenario.Browser) {
+            this.browserPeer = arguments.At(6);
+            this.chromium = arguments.At(7);
+            this.fixtureExecutable = arguments.At(8);
+        } else if (scenario == FixtureScenario.Registry || scenario == FixtureScenario.Cli) {
+            this.registry = arguments.At(6);
+        }
+    }
+
+    public static Result<FixtureOptions,string> Parse(Array<string> arguments) {
+        if (arguments.Length < 6)
+            return Result<FixtureOptions,string>.Failure("expected runtime, adapter, scratch, replay, OpenSSL and scenario");
+
+        var selectedScenario = try ParseScenario(arguments.At(5));
+        int expected = 6;
+        if (selectedScenario == FixtureScenario.Inventory)
+            expected = 10;
+        if (selectedScenario == FixtureScenario.Browser)
+            expected = 9;
+        if (selectedScenario == FixtureScenario.Registry || selectedScenario == FixtureScenario.Cli)
+            expected = 7;
+        if (arguments.Length != expected)
+            return Result<FixtureOptions,string>.Failure("wrong argument count for fixture scenario: " + arguments.At(5));
+
+        return Result<FixtureOptions,string>.Success(new FixtureOptions(arguments, selectedScenario));
+    }
+
+    private static Result<FixtureScenario,string> ParseScenario(string name) {
+        if (name == "modern")
+            return Result<FixtureScenario,string>.Success(FixtureScenario.Modern);
+        if (name == "approval")
+            return Result<FixtureScenario,string>.Success(FixtureScenario.Approval);
+        if (name == "approval-preview")
+            return Result<FixtureScenario,string>.Success(FixtureScenario.ApprovalPreview);
+        if (name == "cancellation")
+            return Result<FixtureScenario,string>.Success(FixtureScenario.Cancellation);
+        if (name == "inventory")
+            return Result<FixtureScenario,string>.Success(FixtureScenario.Inventory);
+        if (name == "browser")
+            return Result<FixtureScenario,string>.Success(FixtureScenario.Browser);
+        if (name == "registry")
+            return Result<FixtureScenario,string>.Success(FixtureScenario.Registry);
+        if (name == "cli")
+            return Result<FixtureScenario,string>.Success(FixtureScenario.Cli);
+        return Result<FixtureScenario,string>.Failure("unknown fixture scenario: " + name);
+    }
+}

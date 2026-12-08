@@ -52,18 +52,58 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - name: Read locked native source revisions
+        id: pins
+        run: |
+          emit_pin() {
+            local revision
+            revision=$(sed -n "s/^$2=//p" tooling/native-source.lock)
+            [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
+            printf '%s=%s\n' "$1" "$revision" >> "$GITHUB_OUTPUT"
+          }
+          emit_pin pipelang PIPELANG
+          emit_pin pipeserve PIPESERVE
+          emit_pin replay_pipelang REPLAY_PIPELANG
+          emit_pin replay_pipeserve REPLAY_PIPESERVE
+          emit_pin dockpipe_runtime DOCKPIPE_RUNTIME
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: Dockpipe-Industries/pipelang
-          ref: 186b2d9ea37767d1b1b10d7afa29631f171417e3
+          ref: ${{ steps.pins.outputs.pipelang }}
           path: .ci-pipelang
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: Dockpipe-Industries/pipeserve
-          ref: 2cd0de087bd585ad0cdd62b09f3cb4f0c0ecdd06
+          ref: ${{ steps.pins.outputs.pipeserve }}
           path: .ci-pipeserve
           persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: matrix.runner == 'ubuntu-24.04'
+        with:
+          repository: Dockpipe-Industries/pipelang
+          ref: ${{ steps.pins.outputs.replay_pipelang }}
+          path: .ci-replay-pipelang
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: matrix.runner == 'ubuntu-24.04'
+        with:
+          repository: Dockpipe-Industries/pipeserve
+          ref: ${{ steps.pins.outputs.replay_pipeserve }}
+          path: .ci-replay-pipeserve
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: matrix.runner == 'ubuntu-24.04'
+        with:
+          repository: Dockpipe-Industries/dockpipe
+          ref: ${{ steps.pins.outputs.dockpipe_runtime }}
+          path: .ci-dockpipe
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        if: matrix.runner == 'ubuntu-24.04'
+        with:
+          go-version: '1.26.11'
+          cache-dependency-path: .ci-dockpipe/go.sum
       - name: Prepare the native toolchain
         run: |
           sudo apt-get update
@@ -72,14 +112,68 @@ jobs:
           sudo systemctl start "user@$(id -u).service"
           echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
           echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus" >> "$GITHUB_ENV"
+      - name: Prepare the compiled replay toolchain and Chromium isolation
+        if: matrix.runner == 'ubuntu-24.04'
+        run: |
+          sudo apt-get install --yes --no-install-recommends bubblewrap jq lld llvm socat unzip
+          test -x /opt/google/chrome/chrome
+          browser_isolation() {
+            timeout --kill-after=5s 30s /usr/bin/bwrap \
+              --unshare-user --unshare-pid --unshare-net --unshare-ipc --unshare-uts \
+              --die-with-parent --new-session --cap-drop ALL \
+              --clearenv --setenv PATH /usr/bin:/bin --setenv HOME /tmp \
+              --ro-bind / / --dev /dev --tmpfs /dev/shm --proc /proc --tmpfs /tmp -- \
+              /opt/google/chrome/chrome --headless --disable-setuid-sandbox --disable-gpu \
+              --disable-background-networking --no-first-run --user-data-dir=/tmp/dockpipe-browser-probe \
+              --dump-dom about:blank
+          }
+          if ! browser_isolation; then
+            cat > "$RUNNER_TEMP/dockpipe-browser.apparmor" <<'POLICY'
+          abi <abi/4.0>,
+          include <tunables/global>
+
+          profile bwrap /usr/bin/bwrap flags=(unconfined) {
+            userns,
+          }
+          POLICY
+            sudo apparmor_parser -r "$RUNNER_TEMP/dockpipe-browser.apparmor"
+            sudo apparmor_parser -r /etc/apparmor.d/chrome
+            browser_isolation
+          fi
+          echo 'DOCKPIPE_MCP_TEST_CHROMIUM=/opt/google/chrome/chrome' >> "$GITHUB_ENV"
       - name: Install checksum-pinned DockPipe
         run: cmake -DOUTPUT_DIRECTORY="$RUNNER_TEMP/dockpipe" -P tooling/bootstrap-dockpipe.cmake
+      - name: Build the locked native dependencies
+        run: '"$DOCKPIPE_BIN" --workflow-file workflows/ci/dependencies/config.yml'
       - name: Build, test, and package through DockPipe
         run: |
-          "$DOCKPIPE_BIN" --workflow-file workflows/ci/dependencies/config.yml
           "$DOCKPIPE_BIN" --workflow-file workflows/build/config.yml
           "$DOCKPIPE_BIN" --workflow-file workflows/test/config.yml
           "$DOCKPIPE_BIN" --workflow-file workflows/package/config.yml
+      - name: Build the pinned REST-only DockPipe backend
+        if: matrix.runner == 'ubuntu-24.04'
+        timeout-minutes: 15
+        run: '"$DOCKPIPE_BIN" --workflow-file workflows/acceptance/bootstrap/config.yml'
+      - name: Build the MCP-owned native replay
+        if: matrix.runner == 'ubuntu-24.04'
+        timeout-minutes: 50
+        run: '"$DOCKPIPE_BIN" --workflow-file workflows/acceptance/replay-build/config.yml'
+      - name: Verify the compiled MCP acceptance replay
+        if: matrix.runner == 'ubuntu-24.04'
+        timeout-minutes: 23
+        run: '"$DOCKPIPE_BIN" --workflow-file workflows/acceptance/config.yml'
+      - name: Upload the standalone archive and checksum
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dockpipe-mcp-${{ runner.os }}-${{ runner.arch }}
+          path: |
+            ${{ env.DOCKPIPE_MCP_BUILD_DIR }}/package/dockpipe-mcp-*.tar.gz
+            ${{ env.DOCKPIPE_MCP_BUILD_DIR }}/package/dockpipe-mcp-*.tar.gz.sha256
+            ${{ env.DOCKPIPE_MCP_BUILD_DIR }}/package/dockpipe-workflow-dockpipe-mcp-*.tar.gz
+            ${{ env.DOCKPIPE_MCP_BUILD_DIR }}/package/dockpipe-workflow-dockpipe-mcp-*.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
 
   quality:
     name: DockPipe MCP quality gate

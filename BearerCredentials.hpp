@@ -13,7 +13,7 @@ using dockpipe_mcp_routes::source::Dockpipe::Mcp::Http::BearerRole;
 
 class BearerCredentials {
 public:
-    BearerCredentials(std::string_view caller, std::string_view operatorToken);
+    explicit BearerCredentials(std::string_view caller);
 
     BearerRole Authenticate(std::string_view authorization) const;
 
@@ -22,7 +22,6 @@ private:
     static Digest Hash(std::string_view value);
 
     Digest caller_;
-    Digest operator_;
 };
 
 } // namespace dockpipe::mcp_http

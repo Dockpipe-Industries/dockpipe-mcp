@@ -12,13 +12,33 @@
 namespace dockpipe::rest::v1 {
 namespace {
 
+class CurlRuntime {
+public:
+    CurlRuntime() {
+        const auto* version = curl_version_info(CURLVERSION_NOW);
+        if (!version || (version->features & CURL_VERSION_THREADSAFE) == 0)
+            throw std::runtime_error("the DockPipe REST client requires thread-safe libcurl");
+        if (curl_global_init(CURL_GLOBAL_DEFAULT) != CURLE_OK)
+            throw std::runtime_error("could not initialize the DockPipe REST client");
+    }
+
+    ~CurlRuntime() {
+        curl_global_cleanup();
+    }
+
+    CurlRuntime(const CurlRuntime&) = delete;
+    CurlRuntime& operator=(const CurlRuntime&) = delete;
+};
+
 constexpr std::size_t responseLimit = 64 * 1024;
+constexpr std::size_t discoveryResponseLimit = 256 * 1024;
 constexpr std::size_t responseHeaderLimit = 8 * 1024;
 
 struct Reply {
     Response response;
     std::size_t headerBytes = 0;
     bool oversized = false;
+    std::size_t bodyLimit = responseLimit;
 };
 
 Transfer unavailable(bool oversized = false) {
@@ -56,7 +76,7 @@ std::size_t receiveHeader(char* data, std::size_t size, std::size_t count, void*
         if (line.starts_with("HTTP/")) {
             reply.response.headers.clear();
         } else {
-            constexpr std::array names{"www-authenticate", "allow", "mcp-session-id"};
+            constexpr std::array names{"www-authenticate", "allow"};
             for (std::string_view name : names) {
                 if (headerIs(line, name))
                     reply.response.headers.emplace_back(name, fieldValue(line, name.size()));
@@ -70,7 +90,7 @@ std::size_t receiveHeader(char* data, std::size_t size, std::size_t count, void*
 
 std::size_t receiveBody(char* data, std::size_t size, std::size_t count, void* state) noexcept {
     auto& reply = *static_cast<Reply*>(state);
-    if (size != 1 || count > responseLimit - reply.response.body.size()) {
+    if (size != 1 || count > reply.bodyLimit - reply.response.body.size()) {
         reply.oversized = true;
         return 0;
     }
@@ -101,18 +121,14 @@ Client::Client(std::uint16_t loopbackPort, std::string bearerToken)
       authorization_("Authorization: Bearer " + bearerToken) {
     if (loopbackPort == 0 || bearerToken.empty() || bearerToken.find_first_of("\r\n") != std::string::npos)
         throw std::invalid_argument("a local DockPipe port and bearer token are required");
+    static const CurlRuntime runtime;
 }
 
 Transfer Client::Call(std::string_view method, std::string_view resource, std::span<const std::uint8_t> body,
                       const Headers& headers) const {
     if (!resource.starts_with("/api/v1/"))
-        return unavailable();
+        return {{}, TransferFailure::InvalidRequest};
     return Send(method, resource, body, headers);
-}
-
-Transfer Client::ForwardMcpCompatibility(std::string_view method, std::span<const std::uint8_t> body,
-                                         const Headers& headers) const {
-    return Send(method, "/mcp", body, headers);
 }
 
 Transfer Client::Send(std::string_view method, std::string_view target, std::span<const std::uint8_t> bytes,
@@ -120,7 +136,7 @@ Transfer Client::Send(std::string_view method, std::string_view target, std::spa
     if ((method != "POST" && method != "GET" && method != "HEAD" && method != "DELETE") ||
         target.find_first_of("\r\n ") != std::string_view::npos ||
         target.find('\0') != std::string_view::npos)
-        return unavailable();
+        return {{}, TransferFailure::InvalidRequest};
     std::unique_ptr<CURL, decltype(&curl_easy_cleanup)> transfer(curl_easy_init(), curl_easy_cleanup);
     if (!transfer)
         return unavailable();
@@ -128,15 +144,17 @@ Transfer Client::Send(std::string_view method, std::string_view target, std::spa
     if (!appendHeader(headers, authorization_))
         return unavailable();
     for (const auto& [field, value] : requestHeaders) {
-        const std::string_view allowed[] = {"accept", "content-type", "mcp-protocol-version", "mcp-session-id", "last-event-id"};
+        const std::string_view allowed[] = {"accept", "content-type"};
         if (std::find(std::begin(allowed), std::end(allowed), field) == std::end(allowed) ||
             value.find_first_of("\r\n") != std::string::npos)
-            return unavailable();
+            return {{}, TransferFailure::InvalidRequest};
         if (!appendHeader(headers, field + ": " + value))
             return unavailable();
     }
 
     Reply reply;
+    if (method == "GET" && target == "/api/v1/capabilities")
+        reply.bodyLimit = discoveryResponseLimit;
     const std::string requestTarget(target);
     const std::string requestMethod(method);
     auto* handle = transfer.get();

@@ -1,5 +1,6 @@
 // Copyright DockPipe contributors. SPDX-License-Identifier: Apache-2.0
 #include "Application.hpp"
+#include "McpProtocol.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -11,12 +12,10 @@
 #include <utility>
 
 using dockpipe::mcp_http::Application;
-using dockpipe::mcp_http::Audience;
 using dockpipe::mcp_http::BearerCredentials;
 using dockpipe::mcp_http::BearerRole;
 using dockpipe::mcp_http::Operation;
 using dockpipe::mcp_http::Route;
-using dockpipe::mcp_http::Router;
 using dockpipe::mcp_http::WorkflowMutation;
 using namespace pipeserve;
 using namespace pipelang::model;
@@ -26,50 +25,6 @@ namespace {
 void require(bool condition, std::string_view detail) {
     if (!condition)
         throw std::runtime_error(std::string(detail));
-}
-
-void compareRoutes() {
-    Router router;
-    struct Case {
-        const char* method;
-        const char* target;
-        Operation operation;
-        Audience audience;
-        const char* resource = "";
-        const char* query = "";
-    };
-    const Case cases[] = {
-        {"POST", "/mcp", Operation::Mcp, Audience::Caller},
-        {"GET", "/mcp", Operation::Mcp, Audience::Caller},
-        {"GET", "/api/v1/capabilities", Operation::ListCapabilities, Audience::Caller},
-        {"POST", "/api/v1/capabilities/dockpipe.browser.action", Operation::InvokeCapability, Audience::Caller, "dockpipe.browser.action"},
-        {"GET", "/api/v1/capabilities/dockpipe.browser.action", Operation::ReadCapability, Audience::Caller, "dockpipe.browser.action"},
-        {"POST", "/api/v1/workflow-revisions", Operation::ValidateWorkflow, Audience::Caller},
-        {"GET", "/api/v1/workflow-revisions/rev", Operation::ReadRevision, Audience::CallerOrOperator, "rev"},
-        {"GET", "/api/v1/workflow-plans/rev", Operation::PlanWorkflow, Audience::CallerOrOperator, "rev"},
-        {"POST", "/api/v1/workflow-documents", Operation::EditDocument, Audience::Caller},
-        {"POST", "/api/v1/runs", Operation::StartRun, Audience::Caller},
-        {"GET", "/api/v1/runs", Operation::ListRuns, Audience::Caller},
-        {"HEAD", "/api/v1/runs/run", Operation::ReadRun, Audience::Caller, "run"},
-        {"GET", "/api/v1/runs/run/events?after=7", Operation::ReadRunEvents, Audience::Caller, "run", "after=7"},
-        {"POST", "/api/v1/runs/run/cancel", Operation::CancelRun, Audience::Caller, "run"},
-        {"GET", "/api/v1/approval-requests/rev", Operation::ReadApproval, Audience::CallerOrOperator, "rev"},
-        {"POST", "/api/v1/approvals", Operation::Approve, Audience::Operator},
-        {"DELETE", "/api/v1/approvals/ticket", Operation::RevokeApproval, Audience::Operator, "ticket"},
-        {"GET", "/api/v1/cli/commands", Operation::ListCommands, Audience::Caller},
-        {"POST", "/api/v1/command-revisions", Operation::PrepareCommand, Audience::Caller},
-        {"POST", "/api/v1/environment-applies", Operation::StartEnvironmentApply, Audience::Caller},
-        {"GET", "/api/v1/approvals", Operation::MethodNotAllowed, Audience::None},
-        {"GET", "/api/v1/runs/run/cancel", Operation::MethodNotAllowed, Audience::None},
-        {"POST", "/api/v1/runs/run/current", Operation::Unknown, Audience::None},
-        {"GET", "/api/v1/runs//events", Operation::Unknown, Audience::None},
-        {"POST", "/mcp-extra", Operation::Unknown, Audience::None},
-    };
-    for (const auto& test : cases) {
-        const auto route = router.Match(test.method, test.target);
-        require(route.operation == test.operation && route.audience == test.audience &&
-                route.resource == test.resource && route.query == test.query, test.target);
-    }
 }
 
 class FixtureTransport final : public ITlsTransport {
@@ -117,18 +72,11 @@ std::int64_t send(Server& server) {
 void serveRoute() {
     const std::string callerToken = "fixture-caller-token-000000000000";
     const std::string operatorToken = "fixture-operator-token-0000000000";
-    try {
-        BearerCredentials invalid(callerToken, callerToken);
-        throw std::runtime_error("shared caller and operator credential was accepted");
-    } catch (const std::invalid_argument&) {
-    }
-
     auto transport = std::make_shared<FixtureTransport>();
     int calls = 0;
-    int legacyCalls = 0;
     int cliStarts = 0;
     bool cliEnabled = true;
-    auto app = std::make_shared<Application>("fixture", BearerCredentials(callerToken, operatorToken),
+    auto app = std::make_shared<Application>("fixture", BearerCredentials(callerToken),
         [&](const Route& route, BearerRole role, const std::optional<WorkflowMutation>& decoded,
             const HttpRequest& request) {
             ++calls;
@@ -138,15 +86,6 @@ void serveRoute() {
                      route.operation == Operation::CancelRun || request.body.length() > 0),
                     "the dispatcher did not receive a sanitized request");
             switch (route.operation) {
-                case Operation::Approve:
-                    require(role == BearerRole::Operator, "approval did not reach dispatch as an operator request");
-                    if (!decoded.has_value()) {
-                        ++legacyCalls;
-                    } else {
-                        require(decoded->revisionId == "rev" && decoded->digest == "digest",
-                                "typed approval did not retain its revision and digest");
-                    }
-                    return Result<HttpResponse>::Success(HttpResponse{201, "application/json", request.body});
                 case Operation::StartRun:
                     require(request.method == "POST" && request.path == "/api/v1/runs" && decoded.has_value(),
                             "start was not routed to the exact REST endpoint");
@@ -195,6 +134,11 @@ void serveRoute() {
                         return Result<HttpResponse>::Success(HttpResponse{
                             404, "application/json", ByteBuffer::FromUtf8("{\"error\":\"run not found\"}\n"),
                         });
+                    if (route.resource == "unconfirmed")
+                        return Result<HttpResponse>::Success(HttpResponse{
+                            503, "application/json",
+                            ByteBuffer::FromUtf8(R"({"error":"completion unconfirmed","run_id":"unconfirmed"})"),
+                        });
                     require(route.resource == "existing-run", "run lookup changed the supplied run ID");
                     return Result<HttpResponse>::Success(HttpResponse{
                         200, "application/json", ByteBuffer::FromUtf8("{\"id\":\"existing-run\",\"status\":\"succeeded\"}\n"),
@@ -213,12 +157,37 @@ void serveRoute() {
                     return Result<HttpResponse>::Success(HttpResponse{
                         202, "application/json", ByteBuffer::FromUtf8("{\"id\":\"existing-run\",\"cancel_requested\":true}\n"),
                     });
+                case Operation::ListCapabilities:
+                    require(request.method == "GET" && request.path == "/api/v1/capabilities",
+                            "MCP tool discovery did not use the REST capability registry");
+                    return Result<HttpResponse>::Success(HttpResponse{
+                        200, "application/json",
+                        ByteBuffer::FromUtf8(R"([{"name":"dockpipe.fixture","description":"Fixture","input_schema":{"type":"object"}}])"),
+                    });
+                case Operation::StartEnvironmentApply:
+                    require(request.path == "/api/v1/environment-applies", "environment apply changed its REST path");
+                    if (request.method == "HEAD")
+                        return Result<HttpResponse>::Success(HttpResponse{404, "application/json", {}});
+
+                    require(request.method == "POST" &&
+                            decoded && decoded->revisionId == "environment-review" && decoded->approvalId == "approval",
+                            "environment apply did not use the approved REST operation");
+                    return Result<HttpResponse>::Success(HttpResponse{
+                        202, "application/json", ByteBuffer::FromUtf8(R"({"id":"environment-run","revision_id":"environment-review","started_at":"2026-01-01T00:00:00Z","status":"running"})"),
+                    });
+                case Operation::EditDocument:
+                    require(request.path == "/api/v1/workflow-documents" && request.method == "POST" &&
+                            request.body.decodeUtf8() == R"({ "source" : "name: \"edited}\"", "edits" : [] })",
+                            "workflow document editing changed the original arguments");
+                    return Result<HttpResponse>::Success(HttpResponse{
+                        200, "application/json", ByteBuffer::FromUtf8(R"({"source":"name: edited","document":{}})"),
+                    });
                 case Operation::ReadCapability:
                     require(request.method == "GET" && request.path == "/api/v1/capabilities/" + route.resource,
                             "generic MCP dispatch did not read the exact live capability contract");
                     if (route.resource == "dockpipe.browser.action")
                         return Result<HttpResponse>::Success(HttpResponse{
-                            200, "application/json", ByteBuffer::FromUtf8(R"({"name":"dockpipe.browser.action","mcp_image_field":"image"})"),
+                            200, "application/json", ByteBuffer::FromUtf8(R"({"name":"dockpipe.browser.action","output_image_field":"image"})"),
                         });
                     if (route.resource == "dockpipe.disabled")
                         return Result<HttpResponse>::Success(HttpResponse{404, "application/json", {}});
@@ -239,6 +208,14 @@ void serveRoute() {
                         });
                     }
                     if (route.resource == "dockpipe.browser.action") {
+                        if (body == R"({"id":"browser-fixture","command":{"kind":"capture"}})")
+                            return Result<HttpResponse>::Success(HttpResponse{
+                                200, "application/json", ByteBuffer::FromUtf8(R"({"image":"iVBORw0KGgo=","ready":true})"),
+                            });
+                        if (body == "{}" || body == R"({"id":"browser-fixture","command":{"kind":"viewport","Kind":"capture"}})")
+                            return Result<HttpResponse>::Success(HttpResponse{
+                                400, "application/json", ByteBuffer::FromUtf8(R"({"error":"invalid browser action"})"),
+                            });
                         require(body == R"({"id":"browser-fixture","command":{"kind":"viewport"}})" ||
                                 body == R"({"id":"browser-fixture","command":{"kind":"viewport-resize","width":640,"height":480}})",
                                 "unbounded browser command reached the REST adapter");
@@ -276,13 +253,10 @@ void serveRoute() {
                         200, "application/json", ByteBuffer::FromUtf8("{\"path\":\"result.txt\",\"offset\":32,\"next_offset\":48,\"data\":\"b2s=\"}\n"),
                     });
                 }
-                case Operation::Mcp:
-                    require(role == BearerRole::Caller, "operator reached the caller-only MCP operation");
-                    break;
                 case Operation::ReadApproval:
                     require(route.resource == "fixture-revision" && request.path == "/api/v1/approval-requests/fixture-revision",
                             "approval request lost its revision");
-                    require(role == BearerRole::Caller || role == BearerRole::Operator, "review audience was lost");
+                    require(role == BearerRole::Caller, "review audience was lost");
                     return Result<HttpResponse>::Success(HttpResponse{
                         200, "application/json", ByteBuffer::FromUtf8("{\"revision_id\":\"fixture-revision\",\"status\":\"pending\"}\n"),
                     });
@@ -342,30 +316,48 @@ void serveRoute() {
     };
     const auto caller = "Bearer " + callerToken;
     const auto operatorBearer = "Bearer " + operatorToken;
-    require(request("POST", "/api/v1/approvals", operatorBearer, "", "fixture",
-                    R"({"Revision_ID":"rev","digest":"digest"})") == 201, "typed approval did not reach the service");
-    require(request("POST", "/api/v1/runs", caller, "", "fixture",
-                    R"({"revision_id":"rev","target":"local","approval_id":"approval","idempotency_key":"key"})") == 200,
-            "typed start did not reach the service");
-    require(request("POST", "/api/v1/workflow-revisions", caller, "", "fixture",
-                    R"({"yaml":"name: sample\n","artifacts":["out.txt"]})") == 200,
-            "typed workflow validation did not reach the service");
-    require(request("POST", "/api/v1/approvals", operatorBearer, "", "fixture",
-                    R"({"revision_id":"one","revision_id":"two"})") == 201 && legacyCalls == 1,
-            "duplicate fields no longer reach the compatibility backend");
-    require(request("POST", "/api/v1/approvals", operatorBearer, "", "fixture", R"({"extra":"value"})") == 400 &&
-            transport->output.decodeUtf8().ends_with("{\"error\":\"expected one bounded JSON request\"}\n"),
-            "unknown approval fields were dispatched or changed the error shape");
-    require(request("POST", "/api/v1/runs", caller, "", "fixture", R"({"target":true})") == 400 &&
-            request("POST", "/api/v1/workflow-revisions", caller, "", "fixture", R"({"yaml":"text"} {})") == 400,
-            "malformed workflow request was dispatched");
-    require(request("POST", "/mcp", caller, "https://fixture") == 200, "caller MCP request did not reach the service");
-    require(request("GET", "/api/v1/approval-requests/fixture-revision", caller) == 200 &&
-            request("GET", "/api/v1/approval-requests/fixture-revision", operatorBearer) == 200,
-            "both roles must be able to read the exact review");
+    const std::string initializationHeaders =
+        "Accept: text/event-stream, application/json\r\nContent-Type: application/json\r\n";
+    const std::string initialize =
+        R"({"jsonrpc":"2.0","id":"session","method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"fixture","version":"1"}}})";
+    const int beforeLifecycle = calls;
+    require(request("POST", "/mcp", caller, "", "fixture", initialize, initializationHeaders) == 200 &&
+            transport->output.decodeUtf8().find(R"("id":"session")") != std::string::npos &&
+            transport->output.decodeUtf8().find(R"("protocolVersion":"2025-11-25")") != std::string::npos,
+            "MCP initialization did not negotiate the standalone protocol");
+    require(request("POST", "/mcp", caller, "", "fixture", initialize,
+                    "Accept: Application/JSON;q=0.9, TEXT/EVENT-STREAM;Q=1.00\r\nContent-Type: Application/JSON ; charset=utf-8\r\n") == 200,
+            "MCP rejected case-insensitive media types or a positive quality weight");
+    for (const auto* quality : {"0", "0.000", "1.001", "0.0001", "invalid"}) {
+        const std::string headers = "Content-Type: application/json\r\nAccept: text/event-stream, application/json;q=" +
+                                    std::string(quality) + "\r\n";
+        require(request("POST", "/mcp", caller, "", "fixture", initialize, headers) == 400,
+                "MCP accepted a zero or invalid media quality weight");
+    }
+    const std::string initializedHeaders = initializationHeaders + "MCP-Protocol-Version: 2025-11-25\r\n";
+    require(request("POST", "/mcp", caller, "", "fixture",
+                    R"({"jsonrpc":"2.0","method":"notifications/initialized"})", initializedHeaders) == 202,
+            "standalone MCP did not accept the initialization notification");
+    require(request("POST", "/mcp", caller, "", "fixture",
+                    R"({"jsonrpc":"2.0","id":17,"method":"ping"})", initializedHeaders) == 200 &&
+            transport->output.decodeUtf8().find(R"("id":17,"result":{})") != std::string::npos,
+            "standalone MCP ping did not preserve the JSON-RPC request identity");
+    require(request("POST", "/mcp", operatorBearer, "", "fixture", initialize, initializationHeaders) == 401 &&
+            calls == beforeLifecycle, "MCP lifecycle bypassed authorization or reached DockPipe");
 
-    require(request("POST", "/api/v1/approvals", caller) == 401 &&
-            request("POST", "/mcp", operatorBearer) == 401, "a bearer was accepted by a different role");
+    const int beforeDiscovery = calls;
+    require(request("POST", "/mcp", caller, "", "fixture",
+                    R"({"jsonrpc":"2.0","id":18,"method":"tools/list"})", initializedHeaders) == 200 &&
+            calls == beforeDiscovery + 3 &&
+            transport->output.decodeUtf8().find("dockpipe.fixture") != std::string::npos &&
+            transport->output.decodeUtf8().find("dockpipe.workflow.validate") != std::string::npos &&
+            transport->output.decodeUtf8().find("dockpipe.environment.apply") == std::string::npos,
+            "standalone tool discovery omitted a REST operation or exposed an unavailable tool");
+    require(request("POST", "/api/v1/approvals", operatorBearer) == 404 &&
+            request("GET", "/api/v1/runs", caller) == 404 && calls == beforeDiscovery + 3,
+            "the MCP listener forwarded an external REST request");
+    require(request("POST", "/mcp", caller, "https://fixture") == 400, "invalid MCP input did not fail in the adapter");
+    require(request("POST", "/mcp", operatorBearer) == 401, "a bearer was accepted by a different role");
     const auto unauthenticated = transport->output.decodeUtf8();
     require(unauthenticated.find("WWW-Authenticate: Bearer\r\n") != std::string::npos &&
             unauthenticated.ends_with("{\"error\":\"authorization required\"}\n"), "authorization error shape changed");
@@ -376,9 +368,6 @@ void serveRoute() {
     require(request("POST", "/mcp", caller + "\r\nAuthorization: " + operatorBearer) == 400,
             "duplicate authorization framing reached the application");
     require(request("POST", "/api/v1/does-not-exist", "") == 404, "unknown route changed status");
-    require(request("GET", "/api/v1/approvals", "") == 405 &&
-            transport->output.decodeUtf8().find("Allow: POST\r\n") != std::string::npos, "wrong method did not identify allowed methods");
-
     require(request("POST", "/mcp", caller, "https://other.example") == 403 &&
             transport->output.decodeUtf8().ends_with("invalid Origin\n"), "cross-origin request reached dispatch");
     require(request("POST", "/mcp", caller, "", "other.example") == 403 &&
@@ -402,6 +391,14 @@ void serveRoute() {
     require(missingResponse.find("\"id\":\"lookup\"") != std::string::npos &&
             missingResponse.find("\"isError\":true") != std::string::npos &&
             missingResponse.find("run not found") != std::string::npos, "native missing run changed the tool error");
+
+    require(request("POST", "/mcp", caller, "", "fixture",
+                    R"({"jsonrpc":"2.0","id":"recover","method":"tools/call","params":{"name":"dockpipe.run.get","arguments":{"run_id":"unconfirmed"}}})",
+                    protocolHeaders) == 200, "unconfirmed completion did not return an MCP tool error");
+    const auto unconfirmedResponse = transport->output.decodeUtf8();
+    require(unconfirmedResponse.find(R"("isError":true)") != std::string::npos &&
+            unconfirmedResponse.find("run ID unconfirmed") != std::string::npos,
+            "the MCP tool error lost the resumable run ID");
 
     require(request("POST", "/mcp", caller, "", "fixture",
                     R"({"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"dockpipe.workflow.run","arguments":{"revision_id":"rev","target":"local","approval_id":"approval","idempotency_key":"native-key"}}})",
@@ -500,9 +497,15 @@ void serveRoute() {
         const std::string input = "{\"jsonrpc\":\"2.0\",\"id\":21,\"method\":\"tools/call\",\"params\":{\"name\":\"" +
             std::string(tool) + "\",\"arguments\":{}}}";
         const int beforeFallback = calls;
-        require(request("POST", "/mcp", caller, "", "fixture", input, protocolHeaders) == 200 && calls == beforeFallback + 2 &&
-                transport->output.decodeUtf8().ends_with(input),
-                "media or disabled capability did not keep its original MCP handling");
+        const int expectedCalls = std::string_view(tool) == "dockpipe.disabled" ? 1 : 2;
+        require(request("POST", "/mcp", caller, "", "fixture", input, protocolHeaders) == 200 && calls == beforeFallback + expectedCalls,
+                "capability did not route to its current grant and handler");
+        const auto output = transport->output.decodeUtf8();
+        if (std::string_view(tool) == "dockpipe.disabled")
+            require(output.find(R"("code":-32602)") != std::string::npos, "a disabled capability did not return an MCP error");
+        else
+            require(output.find("invalid browser action") != std::string::npos,
+                    "browser input validation did not reach DockPipe REST");
     }
 
     const int beforeAmbiguousCapability = calls;
@@ -530,8 +533,28 @@ void serveRoute() {
                     output.find(R"("viewport":{"height":480,"width":640})") != std::string::npos,
                     "bounded browser viewport did not use the REST capability: " + output);
         else
-            require(output.ends_with(input), "alternate command spelling changed the native action classification");
+            require(output.find("invalid browser action") != std::string::npos &&
+                    output.find(R"("isError":true)") != std::string::npos,
+                    "browser argument validation did not remain with DockPipe REST");
     }
+
+    const int beforeRestTools = calls;
+    require(request("POST", "/mcp", caller, "", "fixture",
+                    R"({"jsonrpc":"2.0","id":24,"method":"tools/call","params":{"name":"dockpipe.workflow.document.edit","arguments" : { "source" : "name: \"edited}\"", "edits" : [] }}})",
+                    protocolHeaders) == 200 && calls == beforeRestTools + 1 &&
+            transport->output.decodeUtf8().find(R"("structuredContent":{"document":{},"source":"name: edited"})") != std::string::npos,
+            "document editing did not return the REST result");
+    require(request("POST", "/mcp", caller, "", "fixture",
+                    R"({"jsonrpc":"2.0","id":25,"method":"tools/call","params":{"name":"dockpipe.environment.apply","arguments":{"revision_id":"environment-review","target":"local","approval_id":"approval","idempotency_key":"apply"}}})",
+                    protocolHeaders) == 200 && calls == beforeRestTools + 2 &&
+            transport->output.decodeUtf8().find(R"("structuredContent":{"id":"environment-run","revision_id":"environment-review","started_at":"2026-01-01T00:00:00Z","status":"running"})") != std::string::npos,
+            "environment apply did not return the monitored REST run");
+    require(request("POST", "/mcp", caller, "", "fixture",
+                    R"({"jsonrpc":"2.0","id":26,"method":"tools/call","params":{"name":"dockpipe.browser.action","arguments":{"id":"browser-fixture","command":{"kind":"capture"}}}})",
+                    protocolHeaders) == 200 && calls == beforeRestTools + 4 &&
+            transport->output.decodeUtf8().find(R"("type":"image","mimeType":"image/png","data":"iVBORw0KGgo=")") != std::string::npos &&
+            transport->output.decodeUtf8().find(R"("structuredContent":{"result":{"ready":true}})") != std::string::npos,
+            "browser capture did not separate the REST image and metadata in the MCP result");
 
     const int beforeWrongPeer = calls;
     const int closesBeforeWrongPeer = transport->closes;
@@ -540,12 +563,157 @@ void serveRoute() {
             "denied requests did not stop before dispatch or release the connection");
 }
 
+void strictRestBoundary() {
+    const std::string caller = "fixture-caller-token-000000000000";
+    std::string registry = "[";
+    for (int index = 10; index < 50; ++index) {
+        if (index > 10)
+            registry += ',';
+        registry += R"({"name":"fixture.)" + std::to_string(index) + R"("})";
+    }
+    registry += ']';
+    bool registryUnavailable = false;
+    bool probeUnavailable = false;
+    bool nullRuns = false;
+
+    Application app("fixture", BearerCredentials(caller),
+        [&](const Route& route, BearerRole, const std::optional<WorkflowMutation>&, const HttpRequest&) {
+            if (route.operation == Operation::ListRuns) {
+                const auto body = nullRuns ? R"({"runs":null})" : R"({"runs":[]})";
+                return Result<HttpResponse>::Success(HttpResponse{200, "application/json", ByteBuffer::FromUtf8(body)});
+            }
+            if (route.operation == Operation::ListCapabilities) {
+                const int status = registryUnavailable ? 502 : 200;
+                return Result<HttpResponse>::Success(HttpResponse{status, "application/json", ByteBuffer::FromUtf8(registry)});
+            }
+            if (route.operation == Operation::ListCommands) {
+                if (probeUnavailable)
+                    return Result<HttpResponse>::Failure("command probe unavailable");
+                return Result<HttpResponse>::Success(HttpResponse{200, "application/json", {}});
+            }
+            if (route.operation == Operation::StartEnvironmentApply)
+                return Result<HttpResponse>::Success(HttpResponse{404, "application/json", {}});
+
+            require(route.operation == Operation::ReadCapability, "unrecognized MCP request dispatched an unexpected operation");
+            return Result<HttpResponse>::Success(HttpResponse{404, "application/json", {}});
+        });
+
+    const auto sendMcp = [&](std::string_view method, std::string_view body, std::string_view version,
+                             std::string_view mcpMethod = {}, std::string_view name = {}) {
+        HttpRequest request;
+        request.method = method;
+        request.path = "/mcp";
+        request.headers.add("host", "fixture");
+        request.headers.add("authorization", "Bearer " + caller);
+        request.headers.add("accept", "text/event-stream, application/json");
+        request.headers.add("content-type", "application/json; charset=utf-8");
+        if (!version.empty())
+            request.headers.add("mcp-protocol-version", std::string(version));
+        if (!mcpMethod.empty())
+            request.headers.add("mcp-method", std::string(mcpMethod));
+        if (!name.empty())
+            request.headers.add("mcp-name", std::string(name));
+        request.body = ByteBuffer::FromUtf8(std::string(body));
+        const auto response = app.Handle(std::move(request));
+        require(response.is_success(), "MCP adapter did not produce an HTTP response");
+        return response.value();
+    };
+    const auto older = sendMcp("POST",
+        R"({"jsonrpc":"2.0","id":"older","method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"fixture","version":"1"}}})", "");
+    require(older.status == 200 && older.body.decodeUtf8().find(R"("protocolVersion":"2025-06-18")") != std::string::npos,
+            "MCP adapter did not negotiate the requested supported protocol");
+    require(sendMcp("GET", "", "2025-06-18").status == 405, "the stateless MCP listener advertised server events");
+    require(sendMcp("POST", "{}", "1900-01-01").status == 400, "an unsupported protocol version was accepted");
+    const auto withoutArguments = sendMcp("POST",
+        R"({"jsonrpc":"2.0","id":33,"method":"tools/call","params":{"name":"dockpipe.run.list","_meta":{"progressToken":1}}})", "2025-06-18");
+    require(withoutArguments.status == 200 && withoutArguments.body.decodeUtf8().find(R"("structuredContent":{"runs":[]})") != std::string::npos,
+            "an argument-free tool call with MCP metadata was not forwarded to REST");
+    nullRuns = true;
+    const auto nullInventory = sendMcp("POST",
+        R"({"jsonrpc":"2.0","id":33,"method":"tools/call","params":{"name":"dockpipe.run.list"}})", "2025-06-18");
+    require(nullInventory.body.decodeUtf8().find(R"("structuredContent":{"runs":null})") != std::string::npos,
+            "a nullable empty run inventory did not match the published output schema");
+    nullRuns = false;
+
+    const auto unknown = sendMcp("POST",
+        R"({"jsonrpc":"2.0","id":34,"method":"tools/call","params":{"name":"dockpipe.missing","arguments":{}}})", "2025-06-18");
+    require(unknown.status == 200 && unknown.body.decodeUtf8().find(R"("code":-32602)") != std::string::npos,
+            "a missing REST tool did not produce a JSON-RPC error");
+    const auto modern = "2026-07-28";
+    const std::string requestMetadata =
+        R"("_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}})";
+    const std::string discovery =
+        R"({"jsonrpc":"2.0","id":35,"method":"server/discover","params":{)" + requestMetadata + "}}";
+    const auto discoveryResponse = sendMcp("POST", discovery, modern, "server/discover");
+    require(discoveryResponse.status == 200 &&
+            discoveryResponse.body.decodeUtf8().find(R"("supportedVersions":["2026-07-28")") != std::string::npos &&
+            discoveryResponse.body.decodeUtf8().find(R"("resultType":"complete")") != std::string::npos,
+            "modern discovery omitted the supported versions or result type");
+
+    const std::string listRuns =
+        R"({"jsonrpc":"2.0","id":36,"method":"tools/call","params":{"name":"dockpipe.run.list",)" + requestMetadata + "}}";
+    const auto modernRunList = sendMcp("POST", listRuns, modern, "tools/call", "=?base64?ZG9ja3BpcGUucnVuLmxpc3Q=?=");
+    require(modernRunList.status == 200 && modernRunList.body.decodeUtf8().find(R"("structuredContent":{"runs":[]})") != std::string::npos,
+            "a matching encoded tool header did not reach the REST service");
+
+    const auto mismatch = sendMcp("POST", listRuns, modern, "tools/call", "dockpipe.run.cancel");
+    require(mismatch.status == 400 && mismatch.body.decodeUtf8().find(R"("code":-32020)") != std::string::npos,
+            "a mismatched modern tool header was accepted");
+    const auto missing = sendMcp("POST",
+        R"({"jsonrpc":"2.0","id":37,"method":"ping","params":{}})", modern, "ping");
+    require(missing.status == 400 && missing.body.decodeUtf8().find(R"("code":-32602)") != std::string::npos,
+            "a request without modern metadata was accepted");
+    const auto invalidId = sendMcp("POST",
+        R"({"jsonrpc":"2.0","id":true,"method":"ping","params":{)" + requestMetadata + "}}", modern, "ping");
+    require(invalidId.status == 400 && invalidId.body.decodeUtf8().find(R"("code":-32600)") != std::string::npos &&
+            invalidId.body.decodeUtf8().find(R"("id":null)") != std::string::npos,
+            "MCP did not report the invalid request ID");
+    require(discoveryResponse.body.decodeUtf8().find("2024-11-05") == std::string::npos,
+            "the Streamable HTTP endpoint advertised a version requiring the SSE transport");
+
+    const auto listPage = [&](std::string_view cursor) {
+        const auto params = cursor.empty() ? "{}" : R"({"cursor":")" + std::string(cursor) + R"("})";
+        return sendMcp("POST", R"({"jsonrpc":"2.0","id":"page","method":"tools/list","params":)" + params + "}", "2025-11-25");
+    };
+    const auto firstPage = listPage({});
+    pipelang::json::Reader reader;
+    const auto document = reader.begin({65536, 32768, 32, 65536, 8192, 1 << 21});
+    reader.append(document, firstPage.body.values());
+    const auto result = reader.find(reader.complete(document), "result").value();
+    const auto cursor = dockpipe::mcp_http::mcpText(reader, result, "nextCursor").value();
+
+    probeUnavailable = true;
+    const auto failedProbe = listPage(cursor).body.decodeUtf8();
+    require(failedProbe.find(R"("code":-32603)") != std::string::npos && failedProbe.find(R"("id":"page")") != std::string::npos,
+            "a failed capability probe advanced the tool inventory");
+    probeUnavailable = false;
+    require(listPage(cursor).body.decodeUtf8().find(R"("tools":[)") != std::string::npos,
+            "discovery could not resume after a transient probe failure");
+
+    registryUnavailable = true;
+    const auto failedRegistry = listPage({}).body.decodeUtf8();
+    require(failedRegistry.find(R"("code":-32603)") != std::string::npos && failedRegistry.find(R"("id":"page")") != std::string::npos,
+            "a registry failure lost the request identity or reported a client error");
+    registryUnavailable = false;
+    registry.erase(1, registry.find(','));
+    require(listPage(cursor).body.decodeUtf8().find(R"("code":-32602)") != std::string::npos,
+            "discovery continued with a stale inventory cursor");
+    registry = "{";
+    require(listPage({}).body.decodeUtf8().find(R"("code":-32603)") != std::string::npos,
+            "malformed runtime registry data was reported as a client parse error");
+
+    const auto unsupported = sendMcp("POST", discovery, "2027-01-01", "server/discover");
+    require(unsupported.status == 400 && unsupported.body.decodeUtf8().find(R"("code":-32022)") != std::string::npos,
+            "an unsupported protocol did not return the negotiation error");
+
+}
+
 } // namespace
 
 int main() {
     try {
-        compareRoutes();
         serveRoute();
+        strictRestBoundary();
         return 0;
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

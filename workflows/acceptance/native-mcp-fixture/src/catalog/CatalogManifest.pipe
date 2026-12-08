@@ -1,0 +1,9 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpFixture;
+
+import PipeLang.Json;
+
+public json(snake_case) Record CatalogManifest {
+    public int Schema;
+    public CatalogPackages Packages;
+}

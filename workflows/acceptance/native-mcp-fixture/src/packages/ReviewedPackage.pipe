@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpCli;
+
+import PipeLang.Json;
+
+public json(snake_case) Record ReviewedPackage {
+    public string Archive;
+    public string Entry;
+    public string? ArchiveSha256;
+    public string? Name;
+    public string? Target;
+    public List<string>? Artifacts;
+    public List<PackageDependency>? Dependencies;
+}

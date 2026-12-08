@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpReplay;
+
+import PipeLang.Json;
+
+public json(snake_case) Record ArtifactQuery {
+    public string Id;
+    public string? Path;
+    public int? Offset;
+    public int? Limit;
+}

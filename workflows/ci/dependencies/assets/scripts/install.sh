@@ -6,6 +6,13 @@ set -eu
 : "${GITHUB_ENV:?Select the CI environment output file}"
 root=$PWD
 
+run_dependency_workflow() (
+    dependency_root=$1
+    unset DOCKPIPE_REPO_ROOT DOCKPIPE_WORKDIR DOCKPIPE_SOURCE_ROOT
+    cd "$dependency_root"
+    "$DOCKPIPE_BIN" --workdir "$dependency_root" --workflow-file "$dependency_root/workflows/build/config.yml"
+)
+
 read_pin() {
     sed -n "s/^$1=//p" tooling/native-source.lock
 }
@@ -13,7 +20,7 @@ test "$(git -C .ci-pipelang rev-parse HEAD)" = "$(read_pin PIPELANG)"
 test "$(git -C .ci-pipeserve rev-parse HEAD)" = "$(read_pin PIPESERVE)"
 
 export PIPELANG_NATIVE_TOOLCHAIN_PROOF="$RUNNER_TEMP/pipelang-native"
-"$DOCKPIPE_BIN" --workdir "$root/.ci-pipelang" --workflow-file "$root/.ci-pipelang/workflows/build/config.yml"
+run_dependency_workflow "$root/.ci-pipelang"
 
 sdk="$PIPELANG_NATIVE_TOOLCHAIN_PROOF/sdk"
 export PIPE_SERVE_SDK_PREFIX="$sdk"
@@ -32,7 +39,7 @@ export PIPE_SERVE_OPENSSL_ARCH_INCLUDE="/usr/include/$triplet"
 export PIPE_SERVE_OPENSSL_SSL_LIBRARY="/usr/lib/$triplet/libssl.so"
 export PIPE_SERVE_OPENSSL_CRYPTO_LIBRARY="/usr/lib/$triplet/libcrypto.so"
 export PIPE_SERVE_PROOF="$RUNNER_TEMP/pipeserve-native"
-"$DOCKPIPE_BIN" --workdir "$root/.ci-pipeserve" --workflow-file "$root/.ci-pipeserve/workflows/build/config.yml"
+run_dependency_workflow "$root/.ci-pipeserve"
 
 pipeserve_prefix="$PIPE_SERVE_PROOF/install"
 pipe_serve_config=$(find "$pipeserve_prefix" -name PipeServeConfig.cmake -print)
