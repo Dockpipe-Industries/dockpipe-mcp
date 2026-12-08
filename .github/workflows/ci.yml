@@ -52,44 +52,51 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - name: Read locked native source revisions
+        id: pins
+        run: |
+          emit_pin() {
+            local revision
+            revision=$(sed -n "s/^$2=//p" tooling/native-source.lock)
+            [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
+            printf '%s=%s\n' "$1" "$revision" >> "$GITHUB_OUTPUT"
+          }
+          emit_pin pipelang PIPELANG
+          emit_pin pipeserve PIPESERVE
+          emit_pin replay_pipelang REPLAY_PIPELANG
+          emit_pin replay_pipeserve REPLAY_PIPESERVE
+          emit_pin dockpipe_runtime DOCKPIPE_RUNTIME
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: Dockpipe-Industries/pipelang
-          ref: 883ed98625dd10c2290ae0c24596b684069e49f1
+          ref: ${{ steps.pins.outputs.pipelang }}
           path: .ci-pipelang
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: Dockpipe-Industries/pipeserve
-          ref: 2cd0de087bd585ad0cdd62b09f3cb4f0c0ecdd06
+          ref: ${{ steps.pins.outputs.pipeserve }}
           path: .ci-pipeserve
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: matrix.runner == 'ubuntu-24.04'
         with:
           repository: Dockpipe-Industries/pipelang
-          ref: 3bcd6789cf938a82d3614d7fe1e69a1075f02dc9
+          ref: ${{ steps.pins.outputs.replay_pipelang }}
           path: .ci-replay-pipelang
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: matrix.runner == 'ubuntu-24.04'
         with:
           repository: Dockpipe-Industries/pipeserve
-          ref: 0e8963a3afec081cc46b5aa9d5aff5ba1d053e49
+          ref: ${{ steps.pins.outputs.replay_pipeserve }}
           path: .ci-replay-pipeserve
           persist-credentials: false
-      - name: Read the locked workflow API revision
-        if: matrix.runner == 'ubuntu-24.04'
-        id: runtime
-        run: |
-          revision=$(sed -n 's/^DOCKPIPE_RUNTIME=//p' tooling/native-source.lock)
-          [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
-          echo "sha=$revision" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: matrix.runner == 'ubuntu-24.04'
         with:
           repository: Dockpipe-Industries/dockpipe
-          ref: ${{ steps.runtime.outputs.sha }}
+          ref: ${{ steps.pins.outputs.dockpipe_runtime }}
           path: .ci-dockpipe
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
