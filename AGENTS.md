@@ -17,6 +17,8 @@ bounded resource use. Keep one responsibility per type and place behavior at
 its owning boundary. Place workflow-specific scripts under the owning workflow.
 Use ignored `.agents/` for temporary notes, artifacts, and experiments.
 
+Preserve blank lines between logical sections. Do not compress or remove spacing that aids readability.
+
 Use the checkout's DockPipe workflows for check, build, test, package, and
 promotion validation. Follow [validation](docs/agents/validation.md). Preserve
 unrelated changes. Report the exact checks and native platforms exercised.
