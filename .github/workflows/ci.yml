@@ -55,7 +55,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: Dockpipe-Industries/pipelang
-          ref: 186b2d9ea37767d1b1b10d7afa29631f171417e3
+          ref: 0c1cb1233a29378ebef13fc7fa4619e7def95b4e
           path: .ci-pipelang
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -86,7 +86,7 @@ jobs:
       - name: Prepare the native toolchain
         run: |
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends cmake curl g++ libcurl4-openssl-dev libssl-dev openssl ripgrep strace
+          sudo apt-get install --yes --no-install-recommends cmake curl g++ jq libcurl4-openssl-dev libssl-dev openssl ripgrep strace
           sudo loginctl enable-linger "$(id -un)"
           sudo systemctl start "user@$(id -u).service"
           echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
