@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpFixture;
+
+public Enum FixtureScenario {
+    Modern,
+    Approval,
+    ApprovalPreview,
+    Cancellation,
+    Inventory,
+    Browser,
+    Registry,
+    Cli
+}

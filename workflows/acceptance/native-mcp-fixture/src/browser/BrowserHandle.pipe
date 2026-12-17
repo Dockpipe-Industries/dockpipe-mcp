@@ -1,0 +1,9 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpFixture;
+
+public Record BrowserHandle {
+    public string id;
+    // Preserve provider-defined fields after the source documents close.
+    public ByteBuffer target;
+    public ByteBuffer closeInput;
+}

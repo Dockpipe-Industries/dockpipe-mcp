@@ -3,7 +3,7 @@
 
 #include <array>
 #include <cerrno>
-#include <charconv>
+#include "HostOptions.hpp"
 #include <csignal>
 #include <cstdint>
 #include <cstdlib>
@@ -35,34 +35,13 @@ void requestShutdown(int) {
     errno = savedError;
 }
 
-std::uint16_t parsePort(std::string_view input, std::string_view owner) {
-    std::uint16_t port = 0;
-    const auto parsed = std::from_chars(input.data(), input.data() + input.size(), port);
-    if (port == 0 || parsed.ec != std::errc{} || parsed.ptr != input.data() + input.size())
-        throw std::invalid_argument(std::string(owner) + " requires a TCP port between 1 and 65535");
-    return port;
-}
-
-void publishSettings(int count, char** arguments) {
-    const std::string_view fingerprint = arguments[4];
-    if (fingerprint.size() != 64 || fingerprint.find_first_not_of("0123456789abcdef") != std::string_view::npos)
-        throw std::invalid_argument("the allowed peer requires a lowercase SHA-256 certificate fingerprint");
-
-    const auto runtimePort = std::to_string(parsePort(arguments[5], "the DockPipe backend"));
-    std::string listenerPort = "0";
-    if (count > 6) {
-        if (count != 8 || std::string_view(arguments[6]) != "--port")
-            throw std::invalid_argument("expected a single --port PORT option");
-        listenerPort = std::to_string(parsePort(arguments[7], "the MCP listener"));
-    }
-
-    const std::array values{static_cast<const char*>(arguments[1]), static_cast<const char*>(arguments[2]),
-        static_cast<const char*>(arguments[3]), static_cast<const char*>(arguments[4]),
-        runtimePort.c_str(), listenerPort.c_str()};
+void publishSettings(const dockpipe::mcp_http::models::HostOptions& options) {
+    const std::array values{options.certificateFile, options.privateKeyFile, options.clientAuthorityFile,
+        options.fingerprint, std::to_string(options.backendPort), std::to_string(options.listenerPort)};
     for (std::size_t index = 0; index < values.size(); ++index) {
         if (std::string_view(values[index]).size() > 4096)
             throw std::invalid_argument("the MCP host argument exceeds its size limit");
-        if (setenv(dockpipe::mcp_http::hostEnvironment[index], values[index], 1) != 0)
+        if (setenv(dockpipe::mcp_http::hostEnvironment[index], values[index].c_str(), 1) != 0)
             throw std::system_error(errno, std::generic_category(), "could not configure the MCP host");
     }
 }
@@ -137,17 +116,18 @@ int supervise(const std::filesystem::path& executable) {
 } // namespace
 
 int main(int argc, char** argv) {
-    if (argc == 2 && std::string_view(argv[1]) == "--version") {
-        std::cout << "dockpipe-mcp " << DOCKPIPE_MCP_VERSION << '\n';
-        return 0;
-    }
-    if (argc < 6) {
-        std::cerr << "usage: dockpipe-mcp SERVER_CERT SERVER_KEY CLIENT_CA CLIENT_FINGERPRINT DOCKPIPE_PORT [--port PORT]\n";
-        return 2;
-    }
-
     try {
-        publishSettings(argc, argv);
+        const auto options = dockpipe::mcp_http::readOptions(argc, argv);
+        if (!options.is_success()) {
+            std::cerr << options.error() << '\n';
+            return options.error() == "mcp.host.usage" ? 2 : 1;
+        }
+        if (options.value().showVersion) {
+            std::cout << "dockpipe-mcp " << DOCKPIPE_MCP_VERSION << '\n';
+            return 0;
+        }
+
+        publishSettings(options.value());
         auto executable = std::filesystem::read_symlink("/proc/self/exe").parent_path() / "dockpipe-mcp-native";
         return supervise(executable);
     } catch (const std::exception& error) {

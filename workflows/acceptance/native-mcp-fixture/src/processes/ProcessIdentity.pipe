@@ -1,0 +1,9 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpRegistry;
+
+import PipeLang.Json;
+
+public json(snake_case) Record ProcessIdentity {
+    public int Pid;
+    public string StartToken;
+}

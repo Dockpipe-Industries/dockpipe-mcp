@@ -1,0 +1,8 @@
+name: dockpipe-mcp-build-replay
+description: Build the pinned PipeServe driver and the MCP-owned acceptance fixtures.
+docker_preflight: false
+steps:
+  - id: build-replay
+    kind: host
+    cwd: repo
+    cmd: sh workflows/acceptance/replay-build/assets/scripts/build.sh

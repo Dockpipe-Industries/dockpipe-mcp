@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpReplay;
+
+import PipeLang.Json;
+
+public json(snake_case) Record RunQuery {
+    public string RunId;
+    public int? After;
+    public bool? Summary;
+}

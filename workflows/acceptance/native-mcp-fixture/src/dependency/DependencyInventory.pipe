@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpRegistry;
+
+public Record DependencyInventory {
+    public string Schema;
+    public DependencyProvider Provider;
+    public string Machine;
+    public string ObservedAt;
+    public List<DependencyObservation> Observations;
+    public List<string> Gaps;
+}

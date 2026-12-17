@@ -19,23 +19,17 @@ The native route suite and independent two-client runtime acceptance are
 separate qualification requirements.
 
 Run `workflows/acceptance/config.yml` with the absolute paths
-`DOCKPIPE_MCP_RUNTIME_BIN`, `DOCKPIPE_MCP_HOST_BIN`, and
-`DOCKPIPE_MCP_WORKFLOW_ARCHIVE`. Keep the archive’s `.sha256` sidecar beside
-it and set `DOCKPIPE_BIN` to the pinned workflow runner. The inventory fixture
-starts an isolated HTTPS catalog and uses the candidate runtime CLI to install
-the verified archive. It launches the installed workflow by name from a fresh
-consumer project, initializes an MCP client, and checks all 129 tool descriptors
-against their legacy SHA-256 baselines.
+`DOCKPIPE_MCP_RUNTIME_BIN`, `DOCKPIPE_MCP_HOST_BIN`,
+`DOCKPIPE_MCP_WORKFLOW_ARCHIVE`, and `DOCKPIPE_MCP_TEST_CHROMIUM`.
+Select the browser executable from a runtime-supported installation path.
+Keep the workflow archive’s `.sha256` sidecar beside it.
 
-The two-client fixture starts the runtime and adapter as separate processes and
-checks that the runtime returns HTTP 404 for `/mcp`. Both adapter launch paths
-reject clients without a certificate and clients with a CA-signed but unlisted
-certificate. Both exercise per-request MCP with operator approval through the
-runtime, then check that the HTTPS listener closes after SIGTERM. Set
-`DOCKPIPE_MCP_TEST_CHROMIUM` to a qualified Chromium executable for the Linux
-x64 migration replay. The browser fixture checks a REST capture larger than
-the adapter response preview and reconstructs the original PNG from paged
-reads.
+Linux host tests require Python 3 and the OpenSSL command. The listener test
+checks mismatched keys before readiness, verifies peer policy, exercises repeated
+nonempty replies, and checks that SIGTERM closes the listener. The native build
+runs 1,024 requests against a single listener. Use the SDK revision selected in
+`tooling/native-source.lock` and its matching link SDK for request buffer
+reclamation across async suspension points (PipeLang #188).
 
 The Linux x64 native candidate uses the same workflows. Set
 `DOCKPIPE_MCP_BUILD_NATIVE_HOST=ON` for the build and choose the following
@@ -60,7 +54,37 @@ The native distribution and workflow package keep the launcher and
 `DOCKPIPE_MCP_HOST_BIN` for acceptance. Replay the full acceptance workflow
 against a single listener for the repeated wire passes.
 
-Hosted Linux x64 acceptance builds the backend revision in
-`tooling/native-source.lock` through its own build workflow. It verifies and
-extracts the compiled workflow package for acceptance. The packaging workflow
-also invokes the package by name with `--version` through the Dockpipe runner.
+Build the compiled replay through `workflows/acceptance/replay-build/config.yml`.
+In CI, the build verifies the PipeLang and PipeServe source revisions in
+`tooling/native-source.lock` before building the runner and native client
+dependencies. The MCP-owned fixtures, build commands, and qualification driver live under
+`workflows/acceptance`. They consume the shared client and provider tooling
+from the pinned [PipeServe #27](https://github.com/Dockpipe-Industries/pipeserve/pull/27).
+The replay SDK pin selects the exact [PipeLang #194](https://github.com/Dockpipe-Industries/pipelang/pull/194)
+head. It provides the compiler budget option and generated codecs for JSON-RPC
+envelopes with dynamic payloads. The replay build applies its budget profile
+only to the MCP replay and scenario projects.
+The build emits `DOCKPIPE_MCP_REPLAY_BUNDLE` and
+`DOCKPIPE_MCP_REPLAY_MANIFEST_SHA256` into the CI environment.
+
+For local replay, set those two inputs to an explicitly selected bundle and its
+verified manifest SHA-256. Put the compiled `native-build` driver at the bundle
+root and the six fixture executables under `fixtures/`. The checksum inventory
+is generated from the bundle root.
+
+```sh
+sha256sum native-build fixtures/McpFixture fixtures/McpReplay fixtures/CatalogPeer \
+  fixtures/BrowserPeer fixtures/FixtureRegistry fixtures/FixtureCli > manifest.sha256
+```
+
+The replay runs direct and installed MCP inventory against the same 129 legacy
+descriptor checksums. It also checks legacy and per-request workflows, reviewed
+CLI and registry controls, and reconstructs a Chromium screenshot across MCP
+and REST. The installed check starts a fresh consumer project and installs
+the checksum-verified archive from a private HTTPS catalog.
+
+Hosted Linux x64 acceptance builds the runtime revision in
+`tooling/native-source.lock`, extracts the checksum-verified workflow package,
+and runs the MCP-owned replay with Chromium enabled. The replay verifies
+the retained descriptor pins directly. The shipped workflow package launches the host
+directly and decodes DockPipe’s argument vector in PipeLang.

@@ -10,13 +10,15 @@ foreach(input PIPESERVE_HOST_SHA256 PIPELANG_LINK_SDK PIPELANG_LINK_SDK_SHA256
 endforeach()
 
 add_executable(dockpipe_mcp_host native/HostLauncher.cpp)
+target_include_directories(dockpipe_mcp_host PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(dockpipe_mcp_host PRIVATE dockpipe_mcp_routes PipeLang::JsonReader)
 target_compile_features(dockpipe_mcp_host PRIVATE cxx_std_20)
 set_target_properties(dockpipe_mcp_host PROPERTIES
     OUTPUT_NAME dockpipe-mcp
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/native-bin")
 
-add_library(dockpipe_mcp_native_dispatch STATIC native/DispatchBinding.cpp LoopbackDispatch.cpp)
-target_link_libraries(dockpipe_mcp_native_dispatch PRIVATE dockpipe_mcp_pipeserve Dockpipe::RestV1)
+add_library(dockpipe_mcp_native_dispatch STATIC native/DispatchBinding.cpp native/ValidateIdentity.cpp LoopbackDispatch.cpp)
+target_link_libraries(dockpipe_mcp_native_dispatch PRIVATE dockpipe_mcp_pipeserve Dockpipe::RestV1 OpenSSL::Crypto)
 
 set(native_host "${CMAKE_CURRENT_BINARY_DIR}/native-bin/dockpipe-mcp-native")
 set(native_source "${CMAKE_CURRENT_SOURCE_DIR}/native-host")

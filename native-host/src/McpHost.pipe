@@ -25,6 +25,17 @@ public Class McpHost {
         var trust = try File.ReadBytes(settings.ReadText(), MaximumPemBytes, cancellation);
         var fingerprint = settings.ReadText();
         var listenerPort = settings.ReadLength();
+
+        var identity = ByteBuffer.Empty();
+        identity.Append(certificate);
+        identity.Append(key);
+        var validated = await Native.CallAsync(
+            "dockpipe_mcp_validate_identity", NativePacket(certificate.Length, identity), 0, cancellation);
+        if (validated.IsCancelled)
+            return Result<void,string>.Success();
+        if (!validated.IsSuccess)
+            return Result<void,string>.Failure("invalid MCP listener certificate or private key");
+
         var credentials = TlsCredentials(trust, certificate, key);
         var application = new McpApplication(configured.Value.scalar);
 

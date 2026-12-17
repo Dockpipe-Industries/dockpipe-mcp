@@ -52,11 +52,17 @@ def prepare_dependencies(inputs, destination):
             inputs.provider.parent / name, destination, entry["sha256"], entry["operations"],
         ))
 
-    dispatch_operations = ("dockpipe_mcp_dispatch", "dockpipe_mcp_configuration", "dockpipe_mcp_ready")
+    dispatch_operations = (
+        "dockpipe_mcp_dispatch",
+        "dockpipe_mcp_configuration",
+        "dockpipe_mcp_validate_identity",
+        "dockpipe_mcp_ready",
+    )
     for archive, operations in (
         (inputs.application, ()),
         (inputs.dispatch, dispatch_operations),
         (inputs.rest, ()),
+        (inputs.sdk / "lib/libpipelang_json_reader.a", ()),
     ):
         if archive.name in names:
             raise ValueError(f"Application archive conflicts with provider archive {archive.name}")
