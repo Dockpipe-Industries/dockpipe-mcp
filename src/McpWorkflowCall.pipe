@@ -7,6 +7,7 @@ public Record McpWorkflowCall {
     public string capability = "";
     public bool registryCapability = false;
     public bool implicitArguments = false;
+    public ByteBuffer originalArguments = ByteBuffer.Empty();
     public bool summary = false;
     public string artifactPath = "";
     public int offset = 0;

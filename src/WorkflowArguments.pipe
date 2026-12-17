@@ -1,0 +1,56 @@
+module Dockpipe.Mcp.Http;
+import PipeLang.Json;
+
+public model Class WorkflowArguments {
+    private JsonReader reader;
+
+    public WorkflowArguments(JsonReader reader) {
+        this.reader = reader;
+    }
+
+    public Result<HostOptions,string> DecodeOptions(ByteBuffer body, CancellationToken token) {
+        Result<List<string>,string> arguments = Decode(body, token);
+        if (arguments.IsCancelled)
+            return Result<HostOptions,string>.Cancelled(arguments.Error);
+        if (!arguments.IsSuccess)
+            return Result<HostOptions,string>.Failure("Invalid DOCKPIPE_ARGS_JSON: " + arguments.Error);
+
+        HostOptionsDecoder decoder = new HostOptionsDecoder();
+        return decoder.Decode(arguments.Value);
+    }
+
+    private Result<List<string>,string> Decode(ByteBuffer body, CancellationToken token) {
+        JsonReadLimits limits = new JsonReadLimits {
+            inputBytes = 131072, nodes = 4097, depth = 2, decodedBytes = 131072,
+            nameBytes = 1, retainedBytes = 1048576
+        };
+        int document = try reader.BeginDocument(limits);
+        try {
+            try reader.AppendDocument(document, body);
+            JsonNode root = try reader.CompleteDocument(document, token);
+            if (try reader.Kind(root) != JsonKind.Array)
+                return Result<List<string>,string>.Failure("MCP host arguments must be an array of strings");
+
+            List<string> arguments = List<string>.Empty();
+            int count = try reader.Count(root);
+            for (int index = 0; index < count; index = index + 1) {
+                JsonNode element = try reader.At(root, index);
+                if (try reader.Kind(element) != JsonKind.String)
+                    return Result<List<string>,string>.Failure("MCP host arguments must be an array of strings");
+
+                int length = try reader.ScalarLength(element);
+                ByteBuffer bytes = try reader.ScalarSlice(element, 0, length);
+                for (int offset = 0; offset < length; offset = offset + 1) {
+                    if (bytes.At(offset) == 0u)
+                        return Result<List<string>,string>.Failure("MCP host arguments cannot contain a NUL byte");
+                }
+                arguments.Add(bytes.DecodeUtf8());
+            }
+            return Result<List<string>,string>.Success(arguments);
+        } finally {
+            Result<void,string> closed = reader.CloseDocument(document);
+            if (!closed.IsSuccess)
+                throw Error("mcp.workflow_arguments.json_cleanup_failed");
+        }
+    }
+}

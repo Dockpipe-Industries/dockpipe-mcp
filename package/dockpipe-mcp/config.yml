@@ -4,4 +4,4 @@ docker_preflight: false
 steps:
   - id: serve
     kind: host
-    cmd: python3 "$DOCKPIPE_WORKFLOW_DIR/launch.py"
+    cmd: exec "$DOCKPIPE_WORKFLOW_DIR/assets/tooling/bin/dockpipe-mcp" --workflow-arguments
