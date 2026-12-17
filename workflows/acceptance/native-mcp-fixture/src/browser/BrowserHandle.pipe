@@ -3,6 +3,7 @@ module PipeServe.McpFixture;
 
 public Record BrowserHandle {
     public string id;
-    public string target;
-    public string closeInput;
+    // Preserve provider-defined fields after the source documents close.
+    public ByteBuffer target;
+    public ByteBuffer closeInput;
 }

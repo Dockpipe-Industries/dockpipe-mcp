@@ -57,7 +57,7 @@ public Class FixtureBrowser {
     private Result<BrowserHandle,string> OpenBrowser(CancellationToken token) {
         int catalogDocument = try json.Open();
         try {
-            var catalog = try wire.Tool(catalogDocument, "dockpipe.browser.catalog", "{}", token);
+            var catalog = try wire.Tool(catalogDocument, "dockpipe.browser.catalog", try json.EmptyObject(token), token);
             if (try reader.Count(catalog) != 1)
                 return Result<BrowserHandle,string>.Failure("browser catalog did not expose exactly one grant");
             var target = try json.Render(try json.Member(try reader.At(catalog, 0), "target"), token);
@@ -68,7 +68,7 @@ public Class FixtureBrowser {
                 var closeInput = try json.Render(opened, token);
                 if (id == "")
                     return Result<BrowserHandle,string>.Failure("browser did not publish a session ID");
-                return Result<BrowserHandle,string>.Success(BrowserHandle(id, target.DecodeUtf8(), closeInput.DecodeUtf8()));
+                return Result<BrowserHandle,string>.Success(BrowserHandle(id, target, closeInput));
             } finally {
                 json.Close(openDocument);
             }
@@ -99,8 +99,10 @@ public Class FixtureBrowser {
             try {
                 var observed = try wire.Rest(restDocument, Action, read, token);
                 try json.Match(resized, observed, "viewport response", token);
-                var viewport = try json.Render(try json.Member(observed, "viewport"), token);
-                if (viewport.DecodeUtf8() != "{\"height\":480,\"width\":640}")
+                var viewport = try json.Member(observed, "viewport");
+                if (try reader.Count(viewport) != 2 ||
+                    try reader.Int64Value(try json.Member(viewport, "width")) != 640 ||
+                    try reader.Int64Value(try json.Member(viewport, "height")) != 480)
                     return Result<void,string>.Failure("browser viewport did not match 640 by 480");
                 return Result<void,string>.Success();
             } finally {
@@ -139,19 +141,19 @@ public Class FixtureBrowser {
     private Result<void,string> VerifyActive(BrowserHandle browser, CancellationToken token) {
         int mcpDocument = try json.Open();
         try {
-            var active = try wire.Tool(mcpDocument, "dockpipe.browser.sessions", "{}", token);
+            var active = try wire.Tool(mcpDocument, "dockpipe.browser.sessions", try json.EmptyObject(token), token);
             if (try reader.Count(active) != 1)
                 return Result<void,string>.Failure("fresh client could not discover the browser session");
             var record = try reader.At(active, 0);
             var target = try json.Render(try json.Member(record, "target"), token);
             var expiry = try json.Member(record, "expires_at");
-            if ((try Text(record, "id")) != browser.id || target.DecodeUtf8() != browser.target ||
+            if ((try Text(record, "id")) != browser.id || target != browser.target ||
                 try reader.Kind(expiry) == JsonKind.Null || try reader.ScalarLength(expiry) == 0)
                 return Result<void,string>.Failure("reconnected browser session changed its identity or grant");
 
             int restDocument = try json.Open();
             try {
-                var retained = try wire.Rest(restDocument, "dockpipe.browser.sessions", "{}", token);
+                var retained = try wire.Rest(restDocument, "dockpipe.browser.sessions", try json.EmptyObject(token), token);
                 return json.Match(active, retained, "reconnected browser session", token);
             } finally {
                 json.Close(restDocument);
@@ -238,8 +240,10 @@ public Class FixtureBrowser {
         int document = try json.Open();
         try {
             var found = try wire.Tool(document, Action, find, token);
-            var foundText = try json.Render(try json.Member(found, "find"), token);
-            if (foundText.DecodeUtf8() != "{\"matched\":true}" || (try reader.FindMember(found, "image")).HasValue)
+            var matchResult = try json.Member(found, "find");
+            if (try reader.Count(matchResult) != 1 ||
+                !(try reader.BoolValue(try json.Member(matchResult, "matched"))) ||
+                (try reader.FindMember(found, "image")).HasValue)
                 return Result<void,string>.Failure("browser did not find the activated text without an image");
         } finally {
             json.Close(document);
@@ -267,13 +271,13 @@ public Class FixtureBrowser {
     private Result<void,string> CloseBrowser(BrowserHandle browser, CancellationToken token) {
         int closeDocument = try json.Open();
         try {
-            var closed = try wire.Tool(closeDocument, "dockpipe.browser.close", browser.closeInput, token);
+            var closed = try wire.Tool(closeDocument, "dockpipe.browser.close", browser.closeInput.DecodeUtf8(), token);
         } finally {
             json.Close(closeDocument);
         }
         int listDocument = try json.Open();
         try {
-            var sessions = try wire.Tool(listDocument, "dockpipe.browser.sessions", "{}", token);
+            var sessions = try wire.Tool(listDocument, "dockpipe.browser.sessions", try json.EmptyObject(token), token);
             if (try reader.Count(sessions) != 0)
                 return Result<void,string>.Failure("closed browser remained discoverable");
             return Result<void,string>.Success();

@@ -77,7 +77,7 @@ public Class FixtureWire {
         try File.WriteBytesAtomic(input, ByteBuffer.FromUtf8(arguments), 16384, token);
         try Run(["rest-rpc", restOrigin, credentialsFile, method, route, input, output, string.FromInt(status)], "0", 10000, token);
         if (status >= 400)
-            return json.Read(document, ByteBuffer.FromUtf8("{}"), token);
+            return json.Read(document, ByteBuffer.FromUtf8(try json.EmptyObject(token)), token);
         var bytes = try File.ReadBytes(output, 65536, token);
         return json.Read(document, bytes, token);
     }

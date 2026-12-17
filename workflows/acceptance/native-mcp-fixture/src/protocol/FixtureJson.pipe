@@ -30,6 +30,19 @@ public Class FixtureJson {
         return Result<JsonNode,string>.Success(found.Value);
     }
 
+    /// <summary>Encodes a tool argument object with no parameters.</summary>
+    public Result<string,string> EmptyObject(CancellationToken token) {
+        var output = Json.CreateValueOutput(reader, 4096);
+        try {
+            try output.BeginObject();
+            try output.EndObject();
+            var bytes = try output.Finish(token);
+            return Result<string,string>.Success(bytes.DecodeUtf8());
+        } finally {
+            Json.ReleaseValueOutput(output);
+        }
+    }
+
     public Result<string,string> Text(JsonNode node) {
         if (try reader.Kind(node) != JsonKind.String)
             return Result<string,string>.Failure("expected fixture JSON string");

@@ -52,7 +52,7 @@ public Class FixtureCli {
     private Result<void,string> InitProject(CancellationToken token) {
         int mcpDocument = try json.Open();
         try {
-            var reply = try wire.Call(mcpDocument, "dockpipe.cli.commands", "{}", token);
+            var reply = try wire.Call(mcpDocument, "dockpipe.cli.commands", try json.EmptyObject(token), token);
             var help = try json.Member(reply, "structuredContent");
             int restDocument = try json.Open();
             try {

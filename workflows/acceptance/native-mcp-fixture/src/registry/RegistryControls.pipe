@@ -7,6 +7,7 @@ import PipeServe.McpFixtureSupport;
 
 public Class RegistryControls {
     private const string Route = "/api/v1/capabilities/";
+    // The policy preview must preserve the original YAML comment and bytes.
     private const string Policy = "# operator review\nschema: dockpipe.environment/v1\nkind: access-policy\nname: fixture\naccess:\n"
         + "  - source: {node: workstation, fingerprint: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}\n"
         + "    destination: {node: windows, fingerprint: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb}\n"
@@ -70,8 +71,9 @@ public Class RegistryControls {
             string tool = "dockpipe.dependency.provider.inspect";
             string input = try Encode(ProviderQuery("fixture.provider"), token);
             var result = try wire.Tool(providerDocument, tool, input, token);
-            var identity = try json.Render(result, token);
-            if (identity.DecodeUtf8() != "{\"id\":\"fixture.provider\",\"version\":\"1.0.0\"}")
+            if (try reader.Count(result) != 2 ||
+                (try json.Text(try json.Member(result, "id"))) != "fixture.provider" ||
+                (try json.Text(try json.Member(result, "version"))) != "1.0.0")
                 return Result<void,string>.Failure("dependency inventory provider identity changed");
             try MatchRest(result, tool, input, token);
         } finally {
@@ -139,16 +141,17 @@ public Class RegistryControls {
         }
         int activityDocument = try json.Open();
         try {
-            var activity = try wire.Tool(activityDocument, "dockpipe.activity.list", "{}", token);
-            try MatchRest(activity, "dockpipe.activity.list", "{}", token);
+            var activity = try wire.Tool(activityDocument, "dockpipe.activity.list", try json.EmptyObject(token), token);
+            try MatchRest(activity, "dockpipe.activity.list", try json.EmptyObject(token), token);
         } finally {
             json.Close(activityDocument);
         }
         int sessionsDocument = try json.Open();
         try {
-            var sessions = try wire.Tool(sessionsDocument, "dockpipe.session.list", "{}", token);
-            var encoded = try json.Render(sessions, token);
-            if (encoded.DecodeUtf8() != "{\"sessions\":[]}")
+            var sessions = try wire.Tool(sessionsDocument, "dockpipe.session.list", try json.EmptyObject(token), token);
+            var entries = try json.Member(sessions, "sessions");
+            if (try reader.Count(sessions) != 1 ||
+                try reader.Kind(entries) != JsonKind.Array || try reader.Count(entries) != 0)
                 return Result<void,string>.Failure("scoped session inventory was not empty");
             return Result<void,string>.Success();
         } finally {
