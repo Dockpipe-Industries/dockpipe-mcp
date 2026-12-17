@@ -4,6 +4,8 @@ on:
   workflow_dispatch:
   push:
     branches: [dev, staging, master]
+  merge_group:
+    types: [checks_requested]
   pull_request:
     types: [opened, synchronize, reopened, edited]
 
