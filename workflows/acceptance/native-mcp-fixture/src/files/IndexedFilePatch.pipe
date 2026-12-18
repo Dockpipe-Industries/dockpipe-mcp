@@ -1,0 +1,8 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpRegistry;
+
+public Record IndexedFilePatch {
+    public int Offset;
+    public int Delete;
+    public string Content;
+}

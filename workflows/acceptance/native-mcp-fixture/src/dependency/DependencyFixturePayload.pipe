@@ -1,0 +1,66 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpRegistry;
+
+import PipeLang.Json;
+
+public Class DependencyFixturePayload {
+    private JsonReader reader;
+
+    public DependencyFixturePayload(JsonReader reader) {
+        this.reader = reader;
+    }
+
+    public static DependencyInventory InventoryAt(string observedAt) {
+        var assessment = new DependencyAssessment {
+            Status = "affected",
+            AdvisoryUrl = "https://example.invalid/advisory",
+            FixedVersion = "2.0.0",
+            Reason = ""
+        };
+        var observation = new DependencyObservation {
+            Id = "tool",
+            Dependency = "tool",
+            Location = "/fixture/tool",
+            Method = "fixture",
+            InstalledVersion = "1.0.0",
+            ActiveVersion = "1.0.0",
+            ActiveState = "running",
+            Assessment = assessment
+        };
+        var observations = List<DependencyObservation>.Empty();
+        observations.Add(observation);
+
+        return new DependencyInventory {
+            Schema = "dockpipe.dependency.inventory/v1",
+            Provider = DependencyProvider("fixture", "1.0.0"),
+            Machine = "local",
+            ObservedAt = observedAt,
+            Observations = observations,
+            Gaps = List<string>.Empty()
+        };
+    }
+
+    public Result<string,string> EncodeAssessment(DependencyInventory inventory,
+                                                          CancellationToken token) {
+        var output = Json.CreateValueOutput(reader, 4096);
+        try {
+            var codec = new AssessDependencyRequestJsonCodec(reader, output);
+            var encoded = try codec.Encode(AssessDependencyRequest(inventory), false, token);
+            return Result<string,string>.Success(encoded.DecodeUtf8());
+        } finally {
+            Json.ReleaseValueOutput(output);
+        }
+    }
+
+    public Result<string,string> EncodePlan(DependencyInventory inventory,
+                                                    CancellationToken token) {
+        var output = Json.CreateValueOutput(reader, 4096);
+        try {
+            var codec = new PlanDependencyRequestJsonCodec(reader, output);
+            var encoded = try codec.Encode(PlanDependencyRequest(inventory, "1.0.0"), false, token);
+            return Result<string,string>.Success(encoded.DecodeUtf8());
+        } finally {
+            Json.ReleaseValueOutput(output);
+        }
+    }
+}

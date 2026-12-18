@@ -10,11 +10,10 @@
 
 namespace dockpipe::mcp_http {
 
-// Transitional binding to a single local DockPipe runtime. The runtime owns
-// the same JSON-RPC, REST, approval, execution, and recovery implementations.
+// Sends translated MCP requests to the runtime using its caller credential.
 class LoopbackDispatch {
 public:
-    LoopbackDispatch(std::uint16_t servicePort, std::string callerToken, std::string operatorToken);
+    LoopbackDispatch(std::uint16_t servicePort, std::string callerToken);
 
     pipelang::model::Result<pipeserve::HttpResponse> operator()(
         const Route& route, BearerRole role, const std::optional<WorkflowMutation>& decoded,
@@ -22,7 +21,6 @@ public:
 
 private:
     rest::v1::Client caller_;
-    rest::v1::Client operator_;
 };
 
 } // namespace dockpipe::mcp_http

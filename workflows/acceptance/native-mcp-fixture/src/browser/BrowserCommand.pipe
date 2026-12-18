@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpFixture;
+
+public Record BrowserCommand {
+    public string Kind;
+    public string? Address;
+    public int? Width;
+    public int? Height;
+    public BrowserSnapshotFilter? SnapshotFilter;
+    public int? SnapshotId;
+    public int? ElementRef;
+    public BrowserFind? Find;
+}

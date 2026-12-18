@@ -1,0 +1,21 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Build;
+
+public Class McpFixtureBuild {
+    public static Result<void,string> Compile(BuildInputs inputs, string references, string outputDirectory,
+                                               string project, string moduleName, string name, string dependencies,
+                                               string dependencyPin, CancellationToken token) {
+        Array<string> arguments = [
+            "build", "--project-root", project, "--project-entry", name + ".pipe",
+            "--resource-budget", inputs.repository + "/tests/mcp-compiler-budget.json",
+            "--source-libraries", references, "--sdk-prefix", inputs.sdk,
+            "--sdk-manifest", inputs.sdk + "/share/pipelang-model/sdk-manifest.json",
+            "--sdk-manifest-sha256", inputs.sdkDigest, "--link-sdk", inputs.linkSdk,
+            "--link-sdk-sha256", inputs.linkDigest, "--llc", inputs.llvm, "--linker", inputs.linker,
+            "--native-dependencies", dependencies, "--native-dependencies-sha256", dependencyPin,
+            "--entry", moduleName + "." + name + ".Run", "--profile", "release", "--target", "linux-x64",
+            "--output", outputDirectory + "/" + name
+        ];
+        return Command.Execute(inputs.sdk + "/bin/pipelang", arguments, outputDirectory, 90000, token);
+    }
+}

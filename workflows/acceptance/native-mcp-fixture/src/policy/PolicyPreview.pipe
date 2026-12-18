@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpRegistry;
+
+import PipeLang.Json;
+
+public json(snake_case) Record PolicyPreview {
+    public PolicyReference Reference;
+    public string Sha256;
+    public List<PolicyEdit> Edits;
+}

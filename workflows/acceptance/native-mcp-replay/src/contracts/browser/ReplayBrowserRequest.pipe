@@ -1,0 +1,9 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpReplay;
+
+import PipeLang.Json;
+
+public json(snake_case) Record ReplayBrowserRequest {
+    public string Id;
+    public ReplayBrowserCommand Command;
+}
