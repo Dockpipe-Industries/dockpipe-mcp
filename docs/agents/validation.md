@@ -24,6 +24,36 @@ Run `workflows/acceptance/config.yml` with the absolute paths
 Select the browser executable from a runtime-supported installation path.
 Keep the workflow archive’s `.sha256` sidecar beside it.
 
+Linux host tests require Python 3 and the OpenSSL command. The listener test
+checks mismatched keys before readiness, verifies peer policy, exercises repeated
+nonempty replies, and checks that SIGTERM closes the listener. The native build
+runs 1,024 requests against a single listener. Use the SDK revision selected in
+`tooling/native-source.lock` and its matching link SDK for request buffer
+reclamation across async suspension points (PipeLang #188).
+
+The Linux x64 native candidate uses the same workflows. Set
+`DOCKPIPE_MCP_BUILD_NATIVE_HOST=ON` for the build and choose the following
+installed inputs.
+
+- `PIPESERVE_PREFIX` and `PIPESERVE_HOST_SHA256` select the host source
+  library and its installed `library.json`.
+- Set `PIPELANG_LINK_SDK` to the installed directory containing
+  `link-sdk.json` and `PIPELANG_LINK_SDK_SHA256` to the manifest's SHA-256.
+  Set `PIPELANG_LLC` and `PIPELANG_LINKER` to absolute executable paths.
+- `PIPESERVE_NATIVE_PROVIDER` and `PIPESERVE_NATIVE_PROVIDER_SHA256` select
+  the installed TLS provider manifest. Set `MCP_CURL_ARCHIVE`,
+  `MCP_CURL_ARCHIVE_SHA256`, `MCP_CRYPTO_ARCHIVE`, and
+  `MCP_CRYPTO_ARCHIVE_SHA256` to the static archives and their checksums.
+  The libcurl installation supplies the static target and headers through
+  its CMake package. The build searches the archive directory, its parent,
+  and `cmake/CURL` under the archive directory. For `lib/libcurl.a`, the
+  usual package location is `lib/cmake/CURL` in the same prefix.
+
+The native distribution and workflow package keep the launcher and
+`dockpipe-mcp-native` together. Use the launcher as
+`DOCKPIPE_MCP_HOST_BIN` for acceptance. Replay the full acceptance workflow
+against a single listener for the repeated wire passes.
+
 Build the compiled replay through `workflows/acceptance/replay-build/config.yml`.
 In CI, the build verifies the PipeLang and PipeServe source revisions in
 `tooling/native-source.lock` before building the runner and native client

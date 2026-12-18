@@ -1,5 +1,6 @@
 // Copyright DockPipe contributors. SPDX-License-Identifier: Apache-2.0
 #include "Application.hpp"
+#include "LegacyPipeServeApplication.hpp"
 #include "McpProtocol.hpp"
 
 #include <algorithm>
@@ -14,10 +15,15 @@
 using dockpipe::mcp_http::Application;
 using dockpipe::mcp_http::BearerCredentials;
 using dockpipe::mcp_http::BearerRole;
+using dockpipe::mcp_http::HttpRequest;
+using dockpipe::mcp_http::HttpResponse;
+using dockpipe::mcp_http::LegacyPipeServeApplication;
 using dockpipe::mcp_http::Operation;
 using dockpipe::mcp_http::Route;
 using dockpipe::mcp_http::WorkflowMutation;
-using namespace pipeserve;
+using pipeserve::AcceptedConnection;
+using pipeserve::ITlsTransport;
+using pipeserve::Server;
 using namespace pipelang::model;
 
 namespace {
@@ -76,7 +82,7 @@ void serveRoute() {
     int calls = 0;
     int cliStarts = 0;
     bool cliEnabled = true;
-    auto app = std::make_shared<Application>("fixture", BearerCredentials(callerToken),
+    auto app = Application("fixture", BearerCredentials(callerToken),
         [&](const Route& route, BearerRole role, const std::optional<WorkflowMutation>& decoded,
             const HttpRequest& request) {
             ++calls;
@@ -301,7 +307,7 @@ void serveRoute() {
         });
     auto allowed = List<std::string>::Empty();
     allowed.add(transport->fingerprint);
-    Server server(transport, app, allowed);
+    Server server(transport, std::make_shared<LegacyPipeServeApplication>(std::move(app)), allowed);
     const auto request = [&](std::string method, const std::string& path, const std::string& header,
                              std::string origin = "", std::string host = "fixture", std::string body = "{}",
                              std::string extraHeaders = "") {

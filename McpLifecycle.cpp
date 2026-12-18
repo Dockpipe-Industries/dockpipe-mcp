@@ -103,7 +103,7 @@ bool requestId(json::Reader& reader, const std::optional<json::NodeHandle>& id) 
     return id && (reader.kind(*id) == json::Kind::String || reader.kind(*id) == json::Kind::Number);
 }
 
-pipeserve::HttpResponse reply(json::Reader& reader, json::NodeHandle id, std::string_view version = {}, bool modern = false, bool discovery = false) {
+HttpResponse reply(json::Reader& reader, json::NodeHandle id, std::string_view version = {}, bool modern = false, bool discovery = false) {
     json::DocumentValueWriter output(reader, 1024);
     auto& writer = output.writer();
     writer.beginObject();
@@ -142,12 +142,12 @@ pipeserve::HttpResponse reply(json::Reader& reader, json::NodeHandle id, std::st
     }
     writer.endObject();
     writer.endObject();
-    return pipeserve::HttpResponse{200, "application/json", ByteBuffer(output.finish())};
+    return HttpResponse{200, "application/json", ByteBuffer(output.finish())};
 }
 
 } // namespace
 
-bool acceptsMcpPost(const pipeserve::HttpRequest& request) {
+bool acceptsMcpPost(const HttpRequest& request) {
     const auto contentType = request.headers.tryGet("content-type");
     const auto accept = request.headers.tryGet("accept");
     return request.method == "POST" && contentType.has_value() &&
@@ -157,13 +157,13 @@ bool acceptsMcpPost(const pipeserve::HttpRequest& request) {
            accepts(accept.value(), "text/event-stream");
 }
 
-bool supportedMcpRequestVersion(const pipeserve::HttpRequest& request) {
+bool supportedMcpRequestVersion(const HttpRequest& request) {
     const auto version = request.headers.tryGet("mcp-protocol-version");
     return !version.has_value() || modernMcpRequest(request) || supportsHandshakeVersion(version.value());
 }
 
-std::optional<pipeserve::HttpResponse> handleMcpLifecycle(
-    const pipeserve::HttpRequest& request, BearerRole role, const Dispatch& dispatch) {
+std::optional<HttpResponse> handleMcpLifecycle(
+    const HttpRequest& request, BearerRole role, const Dispatch& dispatch) {
     if (!acceptsMcpPost(request) || request.headers.containsKey("mcp-session-id"))
         return std::nullopt;
 
@@ -193,7 +193,7 @@ std::optional<pipeserve::HttpResponse> handleMcpLifecycle(
         if (!supportedMcpRequestVersion(request))
             return std::nullopt;
         if (method == "notifications/initialized" && !id)
-            return pipeserve::HttpResponse{202, "application/json", ByteBuffer{}};
+            return HttpResponse{202, "application/json", ByteBuffer{}};
         if (method == "ping" && requestId(reader, id))
             return reply(reader, *id, {}, modern);
         if (method == "tools/list" && requestId(reader, id)) {
@@ -211,9 +211,9 @@ std::optional<pipeserve::HttpResponse> handleMcpLifecycle(
     return std::nullopt;
 }
 
-pipeserve::HttpResponse rejectUnhandledMcpRequest(const pipeserve::HttpRequest& request) {
+HttpResponse rejectUnhandledMcpRequest(const HttpRequest& request) {
     if (request.method != "POST") {
-        pipeserve::HttpResponse response{405, "text/plain; charset=utf-8", ByteBuffer::FromUtf8("Method Not Allowed\n")};
+        HttpResponse response{405, "text/plain; charset=utf-8", ByteBuffer::FromUtf8("Method Not Allowed\n")};
         response.headers.add("Allow", "POST");
         return response;
     }
@@ -235,7 +235,7 @@ pipeserve::HttpResponse rejectUnhandledMcpRequest(const pipeserve::HttpRequest& 
         if (!method || (id && !requestId(reader, id)))
             return mcpRpcError(reader, id, 400, -32600, "Invalid Request");
         if (!id)
-            return pipeserve::HttpResponse{202, "application/json", ByteBuffer{}};
+            return HttpResponse{202, "application/json", ByteBuffer{}};
         const bool modern = modernMcpRequest(request);
         if (*method == "tools/call" || *method == "tools/list" || (!modern && *method == "initialize"))
             return mcpRpcError(reader, id, modern ? 400 : 200, -32602, "Invalid params or unavailable tool");

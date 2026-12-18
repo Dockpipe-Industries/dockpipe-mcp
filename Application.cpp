@@ -13,12 +13,12 @@ namespace {
 
 using pipelang::model::ByteBuffer;
 
-pipeserve::HttpResponse textResponse(int status, const char* body) {
-    return pipeserve::HttpResponse{status, "text/plain; charset=utf-8", ByteBuffer::FromUtf8(body)};
+HttpResponse textResponse(int status, const char* body) {
+    return HttpResponse{status, "text/plain; charset=utf-8", ByteBuffer::FromUtf8(body)};
 }
 
-pipeserve::HttpResponse unauthorized() {
-    pipeserve::HttpResponse response{
+HttpResponse unauthorized() {
+    HttpResponse response{
         401, "application/json", ByteBuffer::FromUtf8("{\"error\":\"authorization required\"}\n"),
     };
     response.headers.add("WWW-Authenticate", "Bearer");
@@ -36,8 +36,8 @@ Application::Application(std::string authority, BearerCredentials credentials, D
         throw std::invalid_argument("DockPipe HTTP dispatch is required");
 }
 
-pipelang::model::Result<pipeserve::HttpResponse> Application::Handle(pipeserve::HttpRequest request) {
-    using Response = pipelang::model::Result<pipeserve::HttpResponse>;
+pipelang::model::Result<HttpResponse> Application::Handle(HttpRequest request) {
+    using Response = pipelang::model::Result<HttpResponse>;
     const auto host = request.headers.tryGet("host");
     if (!host.has_value() || host.value() != authority_)
         return Response::Success(textResponse(403, "invalid Host\n"));

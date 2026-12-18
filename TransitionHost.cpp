@@ -1,9 +1,8 @@
 // Copyright DockPipe contributors. SPDX-License-Identifier: Apache-2.0
+#include "HostOptions.hpp"
+#include "LegacyPipeServeApplication.hpp"
 #include "LoopbackDispatch.hpp"
-#include "Model.hpp"
 #include "TlsTransport.hpp"
-
-#include <pipelang/json/ReaderAdapter.hpp>
 
 #include <chrono>
 #include <csignal>
@@ -16,9 +15,7 @@
 
 namespace {
 
-namespace models = dockpipe_mcp_routes::source::Dockpipe::Mcp::Http;
-namespace json = dockpipe_mcp_routes::source::PipeLang::Json;
-using JsonReader = pipelang::json::ReaderAdapter<json::JsonReader, json::JsonReadLimits, json::JsonNode, json::JsonKind>;
+using namespace dockpipe::mcp_http;
 
 volatile std::sig_atomic_t stopping = 0;
 
@@ -50,8 +47,8 @@ int run(const models::HostOptions& options) {
     const auto transport = std::make_shared<pipeserve::TlsTransport>(configuration);
     const auto authority = configuration.address + ":" + std::to_string(transport->port());
 
-    const auto application = std::make_shared<dockpipe::mcp_http::Application>(
-        authority, std::move(credentials), std::move(dispatch));
+    auto handler = Application(authority, std::move(credentials), std::move(dispatch));
+    const auto application = std::make_shared<LegacyPipeServeApplication>(std::move(handler));
     auto allowed = pipelang::model::List<std::string>::Empty();
     allowed.add(options.fingerprint);
     pipeserve::Server server(transport, application, allowed);
@@ -71,19 +68,6 @@ int run(const models::HostOptions& options) {
         }
     }
     return 0;
-}
-
-pipelang::model::Result<models::HostOptions> readOptions(int argc, char** argv) {
-    if (argc == 2 && std::string_view(argv[1]) == "--workflow-arguments") {
-        const char* encoded = std::getenv("DOCKPIPE_ARGS_JSON");
-        models::WorkflowArguments decoder(std::make_shared<JsonReader>());
-        return decoder.DecodeOptions(pipelang::model::ByteBuffer::FromUtf8(encoded ? encoded : "[]"), {});
-    }
-
-    auto arguments = pipelang::model::List<std::string>::Empty();
-    for (int index = 1; index < argc; ++index)
-        arguments.add(argv[index]);
-    return models::HostOptionsDecoder().Decode(arguments);
 }
 
 } // namespace

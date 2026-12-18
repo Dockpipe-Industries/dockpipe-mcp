@@ -7,11 +7,11 @@
 
 namespace dockpipe::mcp_http {
 
-bool acceptsMcpPost(const pipeserve::HttpRequest& request);
-bool supportedMcpRequestVersion(const pipeserve::HttpRequest& request);
-pipeserve::HttpResponse rejectUnhandledMcpRequest(const pipeserve::HttpRequest& request);
+bool acceptsMcpPost(const HttpRequest& request);
+bool supportedMcpRequestVersion(const HttpRequest& request);
+HttpResponse rejectUnhandledMcpRequest(const HttpRequest& request);
 
-std::optional<pipeserve::HttpResponse> handleMcpLifecycle(
-    const pipeserve::HttpRequest& request, BearerRole role, const Dispatch& dispatch);
+std::optional<HttpResponse> handleMcpLifecycle(
+    const HttpRequest& request, BearerRole role, const Dispatch& dispatch);
 
 } // namespace dockpipe::mcp_http
