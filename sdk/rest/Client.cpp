@@ -155,6 +155,12 @@ Transfer Client::Send(std::string_view method, std::string_view target, std::spa
     Reply reply;
     if (method == "GET" && target == "/api/v1/capabilities")
         reply.bodyLimit = discoveryResponseLimit;
+    // Optional loopback probes share the listener with run control. Give
+    // them a separate deadline from potentially long-running operations.
+    const bool optionalProbe = method == "HEAD" &&
+        (target == "/api/v1/cli/commands" || target == "/api/v1/environment-applies");
+    const long timeoutMilliseconds = optionalProbe ? 100L : 7000L;
+
     const std::string requestTarget(target);
     const std::string requestMethod(method);
     auto* handle = transfer.get();
@@ -165,7 +171,7 @@ Transfer Client::Send(std::string_view method, std::string_view target, std::spa
         curl_easy_setopt(handle, CURLOPT_PROXY, "") != CURLE_OK ||
         curl_easy_setopt(handle, CURLOPT_FOLLOWLOCATION, 0L) != CURLE_OK ||
         curl_easy_setopt(handle, CURLOPT_CONNECTTIMEOUT_MS, 1500L) != CURLE_OK ||
-        curl_easy_setopt(handle, CURLOPT_TIMEOUT_MS, 7000L) != CURLE_OK ||
+        curl_easy_setopt(handle, CURLOPT_TIMEOUT_MS, timeoutMilliseconds) != CURLE_OK ||
         curl_easy_setopt(handle, CURLOPT_NOSIGNAL, 1L) != CURLE_OK ||
         curl_easy_setopt(handle, CURLOPT_WRITEFUNCTION, receiveBody) != CURLE_OK ||
         curl_easy_setopt(handle, CURLOPT_WRITEDATA, &reply) != CURLE_OK ||

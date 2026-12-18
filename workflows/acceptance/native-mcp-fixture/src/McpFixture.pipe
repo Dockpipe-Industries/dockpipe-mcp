@@ -33,8 +33,10 @@ public Class McpFixture {
     public static Result<int,string> Run(Array<string> arguments, CancellationToken token) {
         if (arguments.Length == 8 && arguments.At(0) == BrowserRunCommand)
             return FixtureBrowser.Run(arguments, token);
+
         var parsedOptions = try FixtureOptions.Parse(arguments);
         string directory = try Workspace.Create(parsedOptions.scratchParent, token);
+
         var result = Result<int,string>.Failure("managed fixture did not run");
         var cleanup = Result<void,string>.Success();
         try {
@@ -43,6 +45,7 @@ public Class McpFixture {
         } finally {
             cleanup = Workspace.Dispose(directory);
         }
+
         if (result.IsSuccess && !cleanup.IsSuccess)
             return Result<int,string>.Failure("managed replay workspace cleanup failed");
         return result;
@@ -55,6 +58,7 @@ public Class McpFixture {
         operatorToken = try ReplayCertificates.RandomToken(privateDirectory, options.openssl, token);
         if (caller == operatorToken)
             return Result<int,string>.Failure("fixture credentials must be distinct");
+
         try File.WriteBytesAtomic(callerFile, ByteBuffer.FromUtf8(caller), 256, token);
         try File.WriteBytesAtomic(operatorFile, ByteBuffer.FromUtf8(operatorToken), 256, token);
 
@@ -66,11 +70,13 @@ public Class McpFixture {
     private Result<int,string> WithBrowserPeer(string fingerprint, CancellationToken token) {
         string directory = try Workspace.CreateDirectory(workspace, "browser-peer", token);
         string path = directory + "/ready";
+
         var started = Process.Start(options.browserPeer, [path], directory, ["PATH=/usr/bin:/bin"], 4096, token);
         if (started.outcome == ManagedProcessOutcome.Cancelled)
             return Result<int,string>.Cancelled("browser peer launch cancelled");
         if (started.outcome != ManagedProcessOutcome.Started)
             return Result<int,string>.Failure("browser peer launch failed");
+
         var result = Result<int,string>.Failure("browser peer did not run");
         var stopped = started;
         try {
@@ -79,6 +85,7 @@ public Class McpFixture {
         } finally {
             stopped = Process.Stop(started.handle, 1000, 5000);
         }
+
         if (result.IsSuccess && !CleanStop(stopped))
             return Result<int,string>.Failure("browser peer cleanup failed");
         return result;
@@ -89,6 +96,7 @@ public Class McpFixture {
         string servedName = "served";
         if (options.scenario == FixtureScenario.Cli)
             servedName = "served-café";
+
         string served = try Workspace.CreateDirectory(workspace, servedName, token);
         string runtimeDirectory = try Workspace.CreateDirectory(workspace, "runtime", token);
         string adapterDirectory = try Workspace.CreateDirectory(workspace, "adapter", token);
@@ -96,6 +104,7 @@ public Class McpFixture {
         globalRoot = runtimeDirectory + "/global";
         string scopedState = "";
         string consumer = "";
+
         if (options.scenario == FixtureScenario.Registry || options.scenario == FixtureScenario.Cli) {
             scopedState = workspace + "/scoped";
             servedScope = served;
@@ -106,6 +115,7 @@ public Class McpFixture {
             if (prepared.outcome != ProcessOutcome.Exited || prepared.exitCode != 0 || prepared.cleanupError != 0)
                 return Result<int,string>.Failure("fixture provider path could not be created");
         }
+
         if (options.scenario == FixtureScenario.Inventory) {
             scopedState = workspace + "/scoped";
             consumer = try Workspace.CreateDirectory(workspace, "consumer", token);
@@ -113,6 +123,7 @@ public Class McpFixture {
             try FixtureCatalog.Install(options.runtime, options.catalog, options.archive, options.archiveDigest, store, credentials, consumer,
                                        workspace + "/package-root", token);
         }
+
         var configured = try RuntimeConfiguration.Encode(scopedState, options.chromium, browserAddress, token);
         try File.WriteBytesAtomic(config, configured, 4096, token);
 
@@ -131,11 +142,13 @@ public Class McpFixture {
         try {
             string origin = try ReadOrigin(started.handle, ClientOrigin.Http, 12000, token);
             result = WithAdapter(origin, adapterDirectory, fingerprint, "", browserAddress, token);
+
             if (result.IsSuccess && options.scenario == FixtureScenario.Inventory)
                 result = WithAdapter(origin, adapterDirectory, fingerprint, consumer, "", token);
         } finally {
             stopped = Process.Stop(started.handle, 8000, 5000);
         }
+
         if (result.IsSuccess && !CleanStop(stopped))
             return Result<int,string>.Failure("REST runtime cleanup failed");
         return result;
@@ -180,6 +193,7 @@ public Class McpFixture {
         } finally {
             stopped = Process.Stop(started.handle, 8000, 5000);
         }
+
         if (result.IsSuccess && !CleanStop(stopped))
             return Result<int,string>.Failure("MCP adapter cleanup failed");
         return result;
@@ -190,6 +204,7 @@ public Class McpFixture {
             return RunRegistry(secured, plain, token);
         Array<string> arguments = [options.wireScenario, secured, callerFile, credentials, plain, operatorFile, workspace, options.executable];
         string expected = "0\n";
+
         if (options.scenario == FixtureScenario.Inventory) {
             arguments = [options.wireScenario, secured, callerFile, credentials, options.expectedMap, workspace, options.executable];
             expected = "129\n";
