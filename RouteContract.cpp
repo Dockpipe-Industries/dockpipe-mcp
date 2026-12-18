@@ -580,6 +580,7 @@ void strictRestBoundary() {
     registry += ']';
     bool registryUnavailable = false;
     bool probeUnavailable = false;
+    bool environmentUnavailable = false;
     bool nullRuns = false;
 
     Application app("fixture", BearerCredentials(caller),
@@ -597,8 +598,10 @@ void strictRestBoundary() {
                     return Result<HttpResponse>::Failure("command probe unavailable");
                 return Result<HttpResponse>::Success(HttpResponse{200, "application/json", {}});
             }
-            if (route.operation == Operation::StartEnvironmentApply)
-                return Result<HttpResponse>::Success(HttpResponse{404, "application/json", {}});
+            if (route.operation == Operation::StartEnvironmentApply) {
+                const int status = environmentUnavailable ? 503 : 404;
+                return Result<HttpResponse>::Success(HttpResponse{status, "application/json", {}});
+            }
 
             require(route.operation == Operation::ReadCapability, "unrecognized MCP request dispatched an unexpected operation");
             return Result<HttpResponse>::Success(HttpResponse{404, "application/json", {}});
@@ -688,7 +691,20 @@ void strictRestBoundary() {
     const auto result = reader.find(reader.complete(document), "result").value();
     const auto cursor = dockpipe::mcp_http::mcpText(reader, result, "nextCursor").value();
 
+    environmentUnavailable = true;
+    require(listPage({}).body.decodeUtf8().find(R"("tools":[)") != std::string::npos,
+            "an unavailable environment probe hid unrelated tools");
+
     probeUnavailable = true;
+    const auto partialPage = listPage({});
+    const auto partialDocument = reader.begin({65536, 32768, 32, 65536, 8192, 1 << 21});
+    reader.append(partialDocument, partialPage.body.values());
+    const auto partialResult = reader.find(reader.complete(partialDocument), "result").value();
+    const auto partialCursor = dockpipe::mcp_http::mcpText(reader, partialResult, "nextCursor").value();
+    require(partialCursor != cursor && listPage(partialCursor).body.decodeUtf8().find(R"("tools":[)") != std::string::npos,
+            "optional probe failures prevented paging through the remaining tools");
+
+    environmentUnavailable = false;
     const auto failedProbe = listPage(cursor).body.decodeUtf8();
     require(failedProbe.find(R"("code":-32603)") != std::string::npos && failedProbe.find(R"("id":"page")") != std::string::npos,
             "a failed capability probe advanced the tool inventory");

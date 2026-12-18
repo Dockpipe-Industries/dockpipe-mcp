@@ -183,7 +183,9 @@ PIPELANG_DEFINE_DEPENDENCY_V1(dockpipe_mcp_dispatch) {
         Application application("127.0.0.1:" + std::to_string(listenerPort), BearerCredentials(token),
             LoopbackDispatch(runtimePort, token, {cancelled, request}));
         const auto result = application.Handle(std::move(http));
-        if (result.is_cancelled() || cancelled(request)) {
+        // A completed mutation may already have a run ID. Preserve its
+        // acknowledgement even if cancellation races with response encoding.
+        if (result.is_cancelled()) {
             *reply = {PIPELANG_DEPENDENCY_CANCELLED_V1, 0, 0};
             return;
         }
@@ -213,6 +215,10 @@ PIPELANG_DEFINE_DEPENDENCY_V1(dockpipe_mcp_configuration) {
         if (!token)
             return;
         const BearerCredentials verified(token);
+        const auto runtimePort = configuredPort(hostEnvironment[4], false);
+
+        // Initialize libcurl before opening the listener or serving requests.
+        const LoopbackDispatch startupClient(static_cast<std::uint16_t>(runtimePort), token);
 
         ResponsePacket output({request->output, request->output_capacity});
         for (const auto* name : std::span(hostEnvironment).first<4>()) {
@@ -222,7 +228,7 @@ PIPELANG_DEFINE_DEPENDENCY_V1(dockpipe_mcp_configuration) {
             output.writeText(value);
         }
         output.writeLength(configuredPort(hostEnvironment[5], true));
-        *reply = {PIPELANG_DEPENDENCY_SUCCESS_V1, configuredPort(hostEnvironment[4], false), output.size()};
+        *reply = {PIPELANG_DEPENDENCY_SUCCESS_V1, runtimePort, output.size()};
     } catch (...) {
         // Startup failure is reported without exposing any inherited settings.
     }

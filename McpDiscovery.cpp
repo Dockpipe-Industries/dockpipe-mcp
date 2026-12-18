@@ -194,16 +194,18 @@ std::optional<HttpResponse> discoverTools(
         return discoveryFailure();
 
     const auto commands = commandToolsEnabled(request, role, dispatch);
-    if (!commands)
-        return discoveryFailure();
     const auto environment = environmentApplyEnabled(request, role, dispatch);
-    if (!environment)
-        return discoveryFailure();
 
-    const auto cursorPrefix = inventoryCursorPrefix(reply.value().body, *commands, *environment);
+    // Unknown support omits only that family. Never advance an existing cursor
+    // across a transient change in the advertised tools.
+    const bool includeCommands = commands.value_or(false);
+    const bool includeEnvironment = environment.value_or(false);
+    const auto cursorPrefix = inventoryCursorPrefix(reply.value().body, includeCommands, includeEnvironment);
     if (cursorPrefix.empty())
         return discoveryFailure();
     const auto offset = parseCursor(cursor, cursorPrefix);
+    if (!offset && (!commands || !environment))
+        return discoveryFailure();
     if (!offset)
         return std::nullopt;
 
@@ -214,7 +216,7 @@ std::optional<HttpResponse> discoverTools(
         if (reader.kind(registry) != json::Kind::Array || reader.kind(builtin) != json::Kind::Array)
             return discoveryFailure();
 
-        appendTools(reader, builtin, tools, true, *commands, *environment);
+        appendTools(reader, builtin, tools, true, includeCommands, includeEnvironment);
         appendTools(reader, registry, tools, false, false, false);
     } catch (const json::ReadFailure&) {
         return discoveryFailure();

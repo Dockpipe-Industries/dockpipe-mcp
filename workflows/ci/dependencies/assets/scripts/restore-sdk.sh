@@ -35,7 +35,16 @@ verify_install() {
     digest=$(jq -er --arg platform "$platform" '.sdk[$platform].manifest_sha256' "$manifest")
     sdk_manifest="$sdk/share/pipelang-model/sdk-manifest.json"
     verify_checksum "$digest" "$sdk_manifest"
-    "$sdk/bin/pipelang-sdk-tool" verify --prefix "$sdk" --manifest "$sdk_manifest" --sha256 "$digest"
+
+    # Authenticate the verifier itself before executing a shared installation.
+    verifier=bin/pipelang-sdk-tool
+    verifier_hash=$(jq -er --arg path "$verifier" '
+        [.files[] | select(.path == $path)]
+        | select(length == 1)
+        | .[0].sha256
+    ' "$sdk_manifest")
+    verify_checksum "$verifier_hash" "$sdk/$verifier"
+    "$sdk/$verifier" verify --prefix "$sdk" --manifest "$sdk_manifest" --sha256 "$digest"
 }
 
 if [ -e "$proof" ]; then
