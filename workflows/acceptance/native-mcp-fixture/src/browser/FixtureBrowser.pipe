@@ -32,6 +32,7 @@ public Class FixtureBrowser {
             Json.ReleaseReader(service);
             cleanup = Workspace.Dispose(directory);
         }
+
         if (result.IsSuccess && !cleanup.IsSuccess)
             return Result<int,string>.Failure("browser workspace cleanup failed");
         return result;
@@ -42,11 +43,13 @@ public Class FixtureBrowser {
         var browser = try OpenBrowser(token);
         var primary = Interact(browser, token);
         var closed = CloseBrowser(browser, token);
+
         if (!primary.IsSuccess) {
             if (primary.IsCancelled)
                 return Result<int,string>.Cancelled(primary.Error);
             return Result<int,string>.Failure(primary.Error);
         }
+
         if (closed.IsCancelled)
             return Result<int,string>.Cancelled(closed.Error);
         if (closed.IsFailure)
@@ -60,7 +63,9 @@ public Class FixtureBrowser {
             var catalog = try wire.Tool(catalogDocument, "dockpipe.browser.catalog", try json.EmptyObject(token), token);
             if (try reader.Count(catalog) != 1)
                 return Result<BrowserHandle,string>.Failure("browser catalog did not expose exactly one grant");
+
             var target = try json.Render(try json.Member(try reader.At(catalog, 0), "target"), token);
+
             int openDocument = try json.Open();
             try {
                 var opened = try wire.Tool(openDocument, "dockpipe.browser.open", target.DecodeUtf8(), token);
@@ -92,6 +97,7 @@ public Class FixtureBrowser {
     private Result<void,string> VerifyViewport(string id, CancellationToken token) {
         string resize = try Command(id, new BrowserCommand { Kind = "viewport-resize", Width = 640, Height = 480 }, token);
         string read = try Command(id, new BrowserCommand { Kind = "viewport" }, token);
+
         int document = try json.Open();
         try {
             var resized = try wire.Tool(document, Action, resize, token);
@@ -99,6 +105,7 @@ public Class FixtureBrowser {
             try {
                 var observed = try wire.Rest(restDocument, Action, read, token);
                 try json.Match(resized, observed, "viewport response", token);
+
                 var viewport = try json.Member(observed, "viewport");
                 if (try reader.Count(viewport) != 2 ||
                     try reader.Int64Value(try json.Member(viewport, "width")) != 640 ||
@@ -116,6 +123,7 @@ public Class FixtureBrowser {
     private Result<void,string> Navigate(string id, CancellationToken token) {
         string next = address + "/no-capture";
         string go = try Command(id, new BrowserCommand { Kind = "navigation-go", Address = next }, token);
+
         int document = try json.Open();
         try {
             var navigated = try wire.Tool(document, Action, go, token);
@@ -144,7 +152,9 @@ public Class FixtureBrowser {
             var active = try wire.Tool(mcpDocument, "dockpipe.browser.sessions", try json.EmptyObject(token), token);
             if (try reader.Count(active) != 1)
                 return Result<void,string>.Failure("fresh client could not discover the browser session");
+
             var record = try reader.At(active, 0);
+
             var target = try json.Render(try json.Member(record, "target"), token);
             var expiry = try json.Member(record, "expires_at");
             if ((try Text(record, "id")) != browser.id || target != browser.target ||
@@ -192,6 +202,7 @@ public Class FixtureBrowser {
             Kind = "snapshot-controls",
             SnapshotFilter = BrowserSnapshotFilter("button", "FIXTURE CONTROL", 1)
         }, token);
+
         int document = try json.Open();
         int snapshotId = 0;
         int elementRef = 0;
@@ -237,6 +248,7 @@ public Class FixtureBrowser {
 
     private Result<void,string> FindAndStop(string id, CancellationToken token) {
         string find = try Command(id, new BrowserCommand { Kind = "find", Find = BrowserFind("Fixture activated") }, token);
+
         int document = try json.Open();
         try {
             var found = try wire.Tool(document, Action, find, token);

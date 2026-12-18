@@ -17,7 +17,7 @@ public Class McpHost {
         if (configured.IsCancelled)
             return Result<void,string>.Success();
         if (!configured.IsSuccess)
-            return Result<void,string>.Failure("invalid MCP host settings or caller credential");
+            return Result<void,string>.Failure("MCP configuration or REST client initialization failed");
 
         var settings = new DispatchPacket(configured.Value.bytes);
         var certificate = try File.ReadBytes(settings.ReadText(), MaximumPemBytes, cancellation);

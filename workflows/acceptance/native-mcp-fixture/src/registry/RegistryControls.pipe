@@ -7,6 +7,7 @@ import PipeServe.McpFixtureSupport;
 
 public Class RegistryControls {
     private const string Route = "/api/v1/capabilities/";
+
     // The policy preview must preserve the original YAML comment and bytes.
     private const string Policy = "# operator review\nschema: dockpipe.environment/v1\nkind: access-policy\nname: fixture\naccess:\n"
         + "  - source: {node: workstation, fingerprint: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}\n"
@@ -30,6 +31,7 @@ public Class RegistryControls {
         try Schema("dockpipe.remote.app.start", ["target", "profile", "job_id"], token);
         try Schema("dockpipe.remote.app.browser", ["target", "profile"], token);
         try Schema("dockpipe.remote.app.desktop", ["target", "profile"], token);
+
         try Dependency(provider, token);
         try ProcessActivity(token);
         try PolicyReview(scope, token);
@@ -43,12 +45,14 @@ public Class RegistryControls {
             var required = try json.Member(try json.Member(schema, "input_schema"), "required");
             if ((try Text(schema, "name")) != tool || try reader.Count(required) != fields.Length)
                 return Result<void,string>.Failure("remote capability lost required inputs: " + tool);
+
             var matched = HashSet<string>.Empty();
             for (int index = 0; index < fields.Length; index = index + 1) {
                 var name = try json.Text(try reader.At(required, index));
                 if (!matched.Add(name))
                     return Result<void,string>.Failure("remote capability repeated a required input");
             }
+
             foreach (string field in fields) {
                 if (!matched.Contains(field))
                     return Result<void,string>.Failure("remote capability omitted " + field);
