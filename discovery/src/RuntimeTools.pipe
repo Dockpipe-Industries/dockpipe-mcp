@@ -1,0 +1,54 @@
+// SPDX-License-Identifier: Apache-2.0
+module DockPipe.Mcp.Discovery;
+
+import DockPipe.WorkflowApi;
+import PipeLang.Json;
+
+/// <summary>Discovers runtime tools for one caller. Built-in MCP tools are supplied separately.</summary>
+public Class RuntimeTools {
+    public const int RegistryBytes = 262144;
+    private WorkflowClient client;
+
+    /// <summary>Shares the response reader with the REST SDK so schemas can be borrowed without re-parsing.</summary>
+    /// <param name="reader">Caller-owned reader that must outlive all borrowed nodes.</param>
+    /// <param name="output">Caller-owned JSON output shared with the workflow client.</param>
+    public RuntimeTools(JsonReader reader, JsonValueOutput output) {
+        this.client = new WorkflowClient(reader, output);
+    }
+
+    /// <summary>Returns tools backed by a fresh response document. Close it after encoding the MCP response.</summary>
+    /// <param name="origin">Configured loopback runtime origin.</param>
+    /// <param name="caller">Credential authenticated for this request.</param>
+    /// <param name="timeoutMilliseconds">Remaining network budget in milliseconds.</param>
+    /// <param name="document">Fresh reader document bounded by RegistryBytes.</param>
+    /// <param name="token">Cancels transport, decoding or mapping.</param>
+    /// <returns>Mapped tools borrowing schemas from the document, cancellation or a discovery error.</returns>
+    public Result<List<ToolDescriptor>,string> Discover(string origin,
+        ByteBuffer caller,
+        int timeoutMilliseconds,
+        int document,
+        CancellationToken token) {
+        var capabilities = try client.Capabilities(origin, "v1", caller, timeoutMilliseconds, document, token);
+        var tools = List<ToolDescriptor>.Empty();
+        int index = 0;
+
+        while (index < capabilities.Count) {
+            if (token.IsCancellationRequested)
+                return Result<List<ToolDescriptor>,string>.Cancelled("Tool discovery cancelled");
+
+            var capability = capabilities.At(index);
+            if (capability.Name != "") {
+                var tool = new ToolDescriptor {
+                    Description = capability.Description,
+                    Name = capability.Name,
+                    InputSchema = capability.InputSchema
+                };
+                tools.Add(tool);
+            }
+
+            index = index + 1;
+        }
+
+        return Result<List<ToolDescriptor>,string>.Success(tools);
+    }
+}

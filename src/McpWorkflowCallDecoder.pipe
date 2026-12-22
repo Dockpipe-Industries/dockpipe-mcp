@@ -1,9 +1,12 @@
 module Dockpipe.Mcp.Http;
 import PipeLang.Json;
 
+/// <summary>Checks the JSON-RPC tool envelope and maps arguments to a DockPipe operation.</summary>
 public model Class McpWorkflowCallDecoder {
     private JsonReader reader;
 
+    /// <summary>Uses the supplied reader for bounded request documents.</summary>
+    /// <param name="reader">Reader retained by the caller until decoding finishes.</param>
     public McpWorkflowCallDecoder(JsonReader reader) {
         this.reader = reader;
     }
@@ -28,10 +31,12 @@ public model Class McpWorkflowCallDecoder {
         string first = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
         string rest = first + "_-";
         int length = string.Utf8Length(id);
-        if (length == 0 || length > 64 || string.Utf8IndexOf(first, string.Utf8Slice(id, 0, 1), 0) < 0)
+        if (length == 0 || length > 64 || string.ByteAtOr(id, 0, -1) > 127
+            || string.Utf8IndexOf(first, string.Utf8Slice(id, 0, 1), 0) < 0)
             return false;
         for (int index = 1; index < length; index = index + 1) {
-            if (string.Utf8IndexOf(rest, string.Utf8Slice(id, index, 1), 0) < 0)
+            if (string.ByteAtOr(id, index, -1) > 127
+                || string.Utf8IndexOf(rest, string.Utf8Slice(id, index, 1), 0) < 0)
                 return false;
         }
         return true;
@@ -43,7 +48,8 @@ public model Class McpWorkflowCallDecoder {
             return false;
         string alphabet = "abcdefghijklmnopqrstuvwxyz0123456789._-";
         for (int index = 9; index < length; index = index + 1) {
-            if (string.Utf8IndexOf(alphabet, string.Utf8Slice(name, index, 1), 0) < 0)
+            if (string.ByteAtOr(name, index, -1) > 127
+                || string.Utf8IndexOf(alphabet, string.Utf8Slice(name, index, 1), 0) < 0)
                 return false;
         }
         return true;
@@ -276,7 +282,27 @@ public model Class McpWorkflowCallDecoder {
         });
     }
 
-    public Result<McpWorkflowCall,string> Decode(ByteBuffer body, CancellationToken token) {
+    /// <summary>Decodes one tool call without executing it and closes its temporary document.</summary>
+    /// <param name="body">Original JSON-RPC request, bounded to 16 KiB.</param>
+    /// <param name="token">Cancels JSON document processing.</param>
+    /// <returns>Validated call data, cancellation or a decoding failure.</returns>
+    public Result<McpWorkflowCall,string> Decode(ByteBuffer body,
+        CancellationToken token) {
+        return DecodeRequest(body, true, token);
+    }
+
+    /// <summary>Validates the tool and arguments while the caller retains the original JSON document.</summary>
+    /// <param name="body">Original JSON-RPC request, bounded to 16 KiB.</param>
+    /// <param name="token">Cancels JSON document processing.</param>
+    /// <returns>Decoded fields. The caller must obtain any opaque arguments from its own open document.</returns>
+    public Result<McpWorkflowCall,string> DecodeEnvelope(ByteBuffer body,
+        CancellationToken token) {
+        return DecodeRequest(body, false, token);
+    }
+
+    private Result<McpWorkflowCall,string> DecodeRequest(ByteBuffer body,
+        bool includeArguments,
+        CancellationToken token) {
         JsonReadLimits limits = new JsonReadLimits {
             inputBytes = 16384, nodes = 1024, depth = 32, decodedBytes = 16384,
             nameBytes = 4096, retainedBytes = 524288
@@ -288,6 +314,9 @@ public model Class McpWorkflowCallDecoder {
                 return Result<McpWorkflowCall,string>.Failure(appended.Error);
             JsonNode node = try reader.CompleteDocument(document, token);
             McpWorkflowCall call = try DecodeCall(node);
+            if (!includeArguments)
+                return Result<McpWorkflowCall,string>.Success(call);
+
             if (call.registryCapability || call.operation == Operation.EditDocument) {
                 if (call.implicitArguments) {
                     call.originalArguments = ByteBuffer.FromUtf8("{}");

@@ -1,0 +1,40 @@
+// Copyright DockPipe contributors. SPDX-License-Identifier: Apache-2.0
+module Dockpipe.Mcp.Host;
+
+import PipeLang.Encoding;
+
+/// <summary>Compares the per-request Mcp-Name header with a tool, prompt or resource identifier.</summary>
+public Class McpName {
+    private const string Prefix = "=?base64?";
+    private const int MaximumEncodedBytes = 1024;
+
+    /// <summary>Matches a literal value or a bounded Base64 wrapper against the original UTF-8 bytes.</summary>
+    /// <param name="header">Single header value parsed by PipeServe.</param>
+    /// <param name="expected">Name or URI from the validated JSON request.</param>
+    /// <param name="token">Cancels validation before any dispatch.</param>
+    /// <returns>False on malformed encoding or mismatch. Cancellation is propagated separately.</returns>
+    public static Result<bool,string> Matches(string header,
+        string expected,
+        CancellationToken token) {
+        if (token.IsCancellationRequested)
+            return Result<bool,string>.Cancelled("Name validation cancelled");
+
+        int length = string.Utf8Length(header);
+        if (!string.StartsWith(header, Prefix)
+            || string.ByteAtOr(header, length - 2, -1) != 63
+            || string.ByteAtOr(header, length - 1, -1) != 61)
+            return Result<bool,string>.Success(header == expected);
+
+        int start = string.Utf8Length(Prefix);
+        int count = length - start - 2;
+        if (count <= 0 || count > MaximumEncodedBytes)
+            return Result<bool,string>.Success(false);
+
+        string payload = string.Utf8Slice(header, start, count);
+        var decoded = Base64.Decode(payload, MaximumEncodedBytes / 4 * 3, token);
+        if (decoded.IsCancelled)
+            return Result<bool,string>.Cancelled("Name validation cancelled");
+
+        return Result<bool,string>.Success(decoded.IsSuccess && decoded.Value == ByteBuffer.FromUtf8(expected));
+    }
+}

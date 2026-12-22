@@ -1,0 +1,9 @@
+// Copyright DockPipe contributors. SPDX-License-Identifier: Apache-2.0
+module Dockpipe.Mcp.Host;
+
+import PipeLang.Json;
+
+/// <summary>Wraps any capability JSON value in the structured object required by MCP.</summary>
+public json(snake_case) Record CapabilityValue {
+    public JsonNode Result;
+}

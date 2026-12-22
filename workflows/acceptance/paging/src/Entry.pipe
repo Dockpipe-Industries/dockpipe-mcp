@@ -1,0 +1,41 @@
+// Copyright DockPipe contributors. SPDX-License-Identifier: Apache-2.0
+module Dockpipe.Mcp.Host;
+
+/// <summary>Checks the cursor grammar and ordinal ordering without a transport or dispatcher.</summary>
+public Class Entry {
+    /// <summary>Exercises independent literal expectations, including non-ASCII bytes and numeric overflow.</summary>
+    /// <param name="arguments">No arguments are required.</param>
+    /// <param name="token">Cancels the check before evaluating the fixtures.</param>
+    /// <returns>The number of validated cases or the first failed contract.</returns>
+    public static Result<int,string> Run(Array<string> arguments,
+        CancellationToken token) {
+        if (token.IsCancellationRequested)
+            return Result<int,string>.Cancelled("Paging checks cancelled");
+
+        if (string.Utf8Compare("tool", "tool") != 0
+            || string.Utf8Compare("tool", "tools") != -1
+            || string.Utf8Compare("tools", "tool") != 1
+            || string.Utf8Compare("z", "é") != -1)
+            return Result<int,string>.Failure("Expected ordinal UTF-8 ordering");
+
+        string prefix = "dockpipe-tools-v2:fixture11:";
+        if (InventoryCursor.Offset("", prefix) != 0
+            || InventoryCursor.Offset(prefix + "00024", prefix) != 24
+            || InventoryCursor.Offset(prefix + "129", prefix) != 129)
+            return Result<int,string>.Failure("Valid cursor rejected");
+
+        if (InventoryCursor.Offset("dockpipe-tools-v2:fixture10:24", prefix) != -1
+            || InventoryCursor.Offset(prefix, prefix) != -1
+            || InventoryCursor.Offset(prefix + "-1", prefix) != -1
+            || InventoryCursor.Offset(prefix + "24é", prefix) != -1)
+            return Result<int,string>.Failure("Invalid cursor accepted");
+
+        // A valid out-of-range offset and an overflow have different errors during a probe outage.
+        if (InventoryCursor.Offset(prefix + "00018446744073709551615", prefix) <= 262144
+            || InventoryCursor.Offset(prefix + "18446744073709551616", prefix) != -1
+            || InventoryCursor.Offset(prefix + "100000000000000000000", prefix) != -1)
+            return Result<int,string>.Failure("Unsigned cursor range changed");
+
+        return Result<int,string>.Success(14);
+    }
+}

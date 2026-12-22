@@ -1,0 +1,71 @@
+// Copyright DockPipe contributors. SPDX-License-Identifier: Apache-2.0
+module Dockpipe.Mcp.Host;
+
+import PipeLang.Json;
+
+/// <summary>Reads optional protocol fields without coercing malformed JSON values.</summary>
+public Class McpRequestFields {
+    private JsonReader reader;
+
+    /// <summary>Uses the same open document for all borrowed nodes.</summary>
+    /// <param name="reader">Reader owned by the request handler.</param>
+    public McpRequestFields(JsonReader reader) {
+        this.reader = reader;
+    }
+
+    /// <summary>Finds a nested object if the parent and child have the required shape.</summary>
+    /// <param name="parent">Optional parent object.</param>
+    /// <param name="name">Member name in the protocol envelope.</param>
+    /// <returns>The borrowed object or no value if absent or of a different kind.</returns>
+    public Result<JsonNode?,string> ObjectMember(JsonNode? parent, string name) {
+        if (!parent.HasValue)
+            return Result<JsonNode?,string>.Success(null);
+
+        var member = try reader.FindMember(parent.Value, name);
+        if (!member.HasValue || (try reader.Kind(member.Value)) != JsonKind.Object)
+            return Result<JsonNode?,string>.Success(null);
+
+        return Result<JsonNode?,string>.Success(member);
+    }
+
+    /// <summary>Reads a string member while preserving the distinction between empty and absent.</summary>
+    /// <param name="parent">Optional parent object.</param>
+    /// <param name="name">Member name to read.</param>
+    /// <returns>Decoded text, no value for a missing or non-string member, or a reader failure.</returns>
+    public Result<string?,string> Text(JsonNode? parent, string name) {
+        if (!parent.HasValue)
+            return Result<string?,string>.Success(null);
+
+        var member = try reader.FindMember(parent.Value, name);
+        if (!member.HasValue || (try reader.Kind(member.Value)) != JsonKind.String)
+            return Result<string?,string>.Success(null);
+
+        int length = try reader.ScalarLength(member.Value);
+        var bytes = try reader.ScalarSlice(member.Value, 0, length);
+        return Result<string?,string>.Success(bytes.DecodeUtf8());
+    }
+
+    /// <summary>Checks a legacy initialize request and selects the handshake version.</summary>
+    /// <param name="parameters">Borrowed parameters object from the current request.</param>
+    /// <returns>The selected version, an empty string for malformed parameters, or a reader failure.</returns>
+    public Result<string,string> InitializeVersion(JsonNode? parameters) {
+        var version = try Text(parameters, "protocolVersion");
+        if (!version.HasValue || version.Value == "")
+            return Result<string,string>.Success("");
+
+        var client = try ObjectMember(parameters, "clientInfo");
+        var capabilities = try ObjectMember(parameters, "capabilities");
+        if (!client.HasValue || !capabilities.HasValue)
+            return Result<string,string>.Success("");
+
+        var name = try Text(client, "name");
+        var clientVersion = try Text(client, "version");
+        if (!name.HasValue || !clientVersion.HasValue)
+            return Result<string,string>.Success("");
+
+        if (McpVersions.Handshake(version.Value))
+            return Result<string,string>.Success(version.Value);
+
+        return Result<string,string>.Success(McpVersions.DefaultHandshake);
+    }
+}

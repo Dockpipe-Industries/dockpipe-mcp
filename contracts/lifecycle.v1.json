@@ -1,0 +1,408 @@
+{
+  "cases": [
+    {
+      "name": "method before media negotiation",
+      "method": "GET",
+      "headers": {},
+      "body": "",
+      "status": 405,
+      "content_type": "text/plain; charset=utf-8",
+      "allow": "POST",
+      "reply": "Method Not Allowed\n",
+      "group": "transport"
+    },
+    {
+      "name": "missing event stream",
+      "method": "POST",
+      "headers": {
+        "accept": "application/json"
+      },
+      "body": "{\"jsonrpc\":\"2.0\",\"method\":\"ping\",\"id\":1}",
+      "status": 400,
+      "content_type": "application/json",
+      "allow": "",
+      "reply": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"Expected an MCP Streamable HTTP JSON POST\"}}",
+      "group": "transport"
+    },
+    {
+      "name": "JSON disabled",
+      "method": "POST",
+      "headers": {
+        "accept": "application/json;Q=0,text/event-stream"
+      },
+      "body": "{\"jsonrpc\":\"2.0\",\"method\":\"ping\",\"id\":1}",
+      "status": 400,
+      "content_type": "application/json",
+      "allow": "",
+      "reply": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"Expected an MCP Streamable HTTP JSON POST\"}}",
+      "group": "transport"
+    },
+    {
+      "name": "mixed case and smallest positive quality",
+      "method": "POST",
+      "headers": {
+        "accept": "application/json;q=1.000, TEXT/EVENT-STREAM ;Q=0.001"
+      },
+      "body": "{\"jsonrpc\":\"2.0\",\"method\":\"ping\",\"id\":1}",
+      "status": 200,
+      "content_type": "application/json",
+      "allow": "",
+      "reply": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}",
+      "group": "transport"
+    },
+    {
+      "name": "quality exceeds one",
+      "method": "POST",
+      "headers": {
+        "accept": "application/json;q=1.001,text/event-stream"
+      },
+      "body": "{\"jsonrpc\":\"2.0\",\"method\":\"ping\",\"id\":1}",
+      "status": 400,
+      "content_type": "application/json",
+      "allow": "",
+      "reply": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"Expected an MCP Streamable HTTP JSON POST\"}}",
+      "group": "transport"
+    },
+    {
+      "name": "duplicate quality cannot re-enable a choice",
+      "method": "POST",
+      "headers": {
+        "accept": "application/json;q=0;q=1, text/event-stream"
+      },
+      "body": "{\"jsonrpc\":\"2.0\",\"method\":\"ping\",\"id\":1}",
+      "status": 400,
+      "content_type": "application/json",
+      "allow": "",
+      "reply": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"Expected an MCP Streamable HTTP JSON POST\"}}",
+      "group": "transport"
+    },
+    {
+      "name": "another JSON alternative is enabled",
+      "method": "POST",
+      "headers": {
+        "accept": "application/json;q=0,application/json;q=1.,text/event-stream"
+      },
+      "body": "{\"jsonrpc\":\"2.0\",\"method\":\"ping\",\"id\":1}",
+      "status": 200,
+      "content_type": "application/json",
+      "allow": "",
+      "reply": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}",
+      "group": "transport"
+    },
+    {
+      "name": "more than three decimal places",
+      "method": "POST",
+      "headers": {
+        "accept": "application/json;q=0.0001,text/event-stream"
+      },
+      "body": "{\"jsonrpc\":\"2.0\",\"method\":\"ping\",\"id\":1}",
+      "status": 400,
+      "content_type": "application/json",
+      "allow": "",
+      "reply": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"Expected an MCP Streamable HTTP JSON POST\"}}",
+      "group": "transport"
+    },
+    {
+      "name": "media parameters",
+      "method": "POST",
+      "headers": {
+        "content-type": "Application/JSON ; charset=utf-8"
+      },
+      "body": "{\"jsonrpc\":\"2.0\",\"method\":\"ping\",\"id\":1}",
+      "status": 200,
+      "content_type": "application/json",
+      "allow": "",
+      "reply": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}",
+      "group": "transport"
+    },
+    {
+      "name": "unknown session",
+      "method": "POST",
+      "headers": {
+        "mcp-session-id": "unknown"
+      },
+      "body": "{\"jsonrpc\":\"2.0\",\"method\":\"ping\",\"id\":1}",
+      "status": 404,
+      "content_type": "application/json",
+      "allow": "",
+      "reply": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"MCP session not found\"}}",
+      "group": "transport"
+    },
+    {
+      "name": "unsupported version before session",
+      "method": "POST",
+      "headers": {
+        "mcp-session-id": "unknown",
+        "mcp-protocol-version": "unknown"
+      },
+      "body": "{\"jsonrpc\":\"2.0\",\"method\":\"ping\",\"id\":1}",
+      "status": 400,
+      "content_type": "application/json",
+      "allow": "",
+      "reply": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"Unsupported MCP protocol version\"}}",
+      "group": "transport"
+    },
+    {
+      "name": "unsupported version before media",
+      "method": "POST",
+      "headers": {
+        "accept": "text/plain",
+        "mcp-protocol-version": "unknown"
+      },
+      "body": "{\"jsonrpc\":\"2.0\",\"method\":\"ping\",\"id\":1}",
+      "status": 400,
+      "content_type": "application/json",
+      "allow": "",
+      "reply": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"Unsupported MCP protocol version\"}}",
+      "group": "transport"
+    },
+    {
+      "name": "incomplete object",
+      "method": "POST",
+      "headers": {},
+      "body": "{",
+      "status": 400,
+      "content_type": "application/json",
+      "allow": "",
+      "reply": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"Parse error\"}}",
+      "group": "rpc"
+    },
+    {
+      "name": "batch rejected",
+      "method": "POST",
+      "headers": {},
+      "body": "[]",
+      "status": 400,
+      "content_type": "application/json",
+      "allow": "",
+      "reply": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"Invalid Request\"}}",
+      "group": "rpc"
+    },
+    {
+      "name": "duplicate method",
+      "method": "POST",
+      "headers": {},
+      "body": "{\"jsonrpc\":\"2.0\",\"method\":\"ping\",\"method\":\"ping\",\"id\":1}",
+      "status": 400,
+      "content_type": "application/json",
+      "allow": "",
+      "reply": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"Parse error\"}}",
+      "group": "rpc"
+    },
+    {
+      "name": "missing method preserves ID",
+      "method": "POST",
+      "headers": {},
+      "body": "{\"jsonrpc\":\"2.0\",\"id\":1}",
+      "status": 400,
+      "content_type": "application/json",
+      "allow": "",
+      "reply": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32600,\"message\":\"Invalid Request\"}}",
+      "group": "rpc"
+    },
+    {
+      "name": "null ID",
+      "method": "POST",
+      "headers": {},
+      "body": "{\"jsonrpc\":\"2.0\",\"method\":\"ping\",\"id\":null}",
+      "status": 400,
+      "content_type": "application/json",
+      "allow": "",
+      "reply": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"Invalid Request\"}}",
+      "group": "rpc"
+    },
+    {
+      "name": "escaped Unicode ID",
+      "method": "POST",
+      "headers": {},
+      "body": "{\"jsonrpc\":\"2.0\",\"method\":\"ping\",\"id\":\"\\u6f22\\u5b57\\\"\\n\"}",
+      "status": 200,
+      "content_type": "application/json",
+      "allow": "",
+      "reply": "{\"jsonrpc\":\"2.0\",\"id\":\"漢字\\\"\\n\",\"result\":{}}",
+      "group": "rpc"
+    },
+    {
+      "name": "fractional ID",
+      "method": "POST",
+      "headers": {},
+      "body": "{\"jsonrpc\":\"2.0\",\"method\":\"ping\",\"id\":1.234}",
+      "status": 200,
+      "content_type": "application/json",
+      "allow": "",
+      "reply": "{\"jsonrpc\":\"2.0\",\"id\":1.234,\"result\":{}}",
+      "group": "rpc"
+    },
+    {
+      "name": "unknown legacy method",
+      "method": "POST",
+      "headers": {},
+      "body": "{\"jsonrpc\":\"2.0\",\"method\":\"unknown\",\"id\":1}",
+      "status": 200,
+      "content_type": "application/json",
+      "allow": "",
+      "reply": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"Method not found\"}}",
+      "group": "rpc"
+    },
+    {
+      "name": "unrecognized notification",
+      "method": "POST",
+      "headers": {},
+      "body": "{\"jsonrpc\":\"2.0\",\"method\":\"notify\"}",
+      "status": 202,
+      "content_type": "application/json",
+      "allow": "",
+      "reply": "",
+      "group": "rpc"
+    },
+    {
+      "name": "initialized notification",
+      "method": "POST",
+      "headers": {},
+      "body": "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",
+      "status": 202,
+      "content_type": "application/json",
+      "allow": "",
+      "reply": "",
+      "group": "rpc"
+    },
+    {
+      "name": "missing initialization parameters",
+      "method": "POST",
+      "headers": {},
+      "body": "{\"jsonrpc\":\"2.0\",\"method\":\"initialize\",\"id\":1}",
+      "status": 200,
+      "content_type": "application/json",
+      "allow": "",
+      "reply": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"Invalid params or unavailable tool\"}}",
+      "group": "negotiation"
+    },
+    {
+      "name": "modern version offered through legacy negotiation",
+      "method": "POST",
+      "headers": {},
+      "body": "{\"jsonrpc\":\"2.0\",\"method\":\"initialize\",\"id\":1,\"params\":{\"protocolVersion\":\"2026-07-28\",\"clientInfo\":{\"name\":\"\",\"version\":\"1\"},\"capabilities\":{}}}",
+      "status": 200,
+      "content_type": "application/json",
+      "allow": "",
+      "reply": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"dockpipe\",\"version\":\"1\"}}}",
+      "group": "negotiation"
+    },
+    {
+      "name": "supported handshake",
+      "method": "POST",
+      "headers": {},
+      "body": "{\"jsonrpc\":\"2.0\",\"method\":\"initialize\",\"id\":1,\"params\":{\"protocolVersion\":\"2025-06-18\",\"clientInfo\":{\"name\":\"\",\"version\":\"1\"},\"capabilities\":{}}}",
+      "status": 200,
+      "content_type": "application/json",
+      "allow": "",
+      "reply": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"dockpipe\",\"version\":\"1\"}}}",
+      "group": "negotiation"
+    },
+    {
+      "name": "unknown protocol metadata",
+      "method": "POST",
+      "headers": {
+        "mcp-protocol-version": "older"
+      },
+      "body": "{\"jsonrpc\":\"2.0\",\"method\":\"ping\",\"id\":1}",
+      "status": 400,
+      "content_type": "application/json",
+      "allow": "",
+      "reply": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32022,\"message\":\"Unsupported protocol version\",\"data\":{\"supported\":[\"2026-07-28\",\"2025-11-25\",\"2025-06-18\",\"2025-03-26\"],\"requested\":\"older\"}}}",
+      "group": "negotiation"
+    },
+    {
+      "name": "per-request ping",
+      "method": "POST",
+      "headers": {
+        "mcp-protocol-version": "2026-07-28",
+        "mcp-method": "ping"
+      },
+      "body": "{\"jsonrpc\":\"2.0\",\"method\":\"ping\",\"id\":1,\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientCapabilities\":{}}}}",
+      "status": 200,
+      "content_type": "application/json",
+      "allow": "",
+      "reply": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"resultType\":\"complete\",\"_meta\":{\"io.modelcontextprotocol/serverInfo\":{\"name\":\"dockpipe\",\"version\":\"1\"}}}}",
+      "group": "per-request"
+    },
+    {
+      "name": "client metadata required",
+      "method": "POST",
+      "headers": {
+        "mcp-protocol-version": "2026-07-28",
+        "mcp-method": "ping"
+      },
+      "body": "{\"jsonrpc\":\"2.0\",\"method\":\"ping\",\"id\":1}",
+      "status": 400,
+      "content_type": "application/json",
+      "allow": "",
+      "reply": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"Missing required MCP request metadata\"}}",
+      "group": "per-request"
+    },
+    {
+      "name": "method mismatch",
+      "method": "POST",
+      "headers": {
+        "mcp-protocol-version": "2026-07-28",
+        "mcp-method": "other"
+      },
+      "body": "{\"jsonrpc\":\"2.0\",\"method\":\"ping\",\"id\":1,\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientCapabilities\":{}}}}",
+      "status": 400,
+      "content_type": "application/json",
+      "allow": "",
+      "reply": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32020,\"message\":\"MCP headers do not match the request\"}}",
+      "group": "per-request"
+    },
+    {
+      "name": "per-request server discovery",
+      "method": "POST",
+      "headers": {
+        "mcp-protocol-version": "2026-07-28",
+        "mcp-method": "server/discover"
+      },
+      "body": "{\"jsonrpc\":\"2.0\",\"method\":\"server/discover\",\"id\":1,\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientCapabilities\":{}}}}",
+      "status": 200,
+      "content_type": "application/json",
+      "allow": "",
+      "reply": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"resultType\":\"complete\",\"_meta\":{\"io.modelcontextprotocol/serverInfo\":{\"name\":\"dockpipe\",\"version\":\"1\"}},\"supportedVersions\":[\"2026-07-28\",\"2025-11-25\",\"2025-06-18\",\"2025-03-26\"],\"capabilities\":{\"tools\":{}}}}",
+      "group": "per-request"
+    },
+    {
+      "name": "unknown per-request method",
+      "method": "POST",
+      "headers": {
+        "mcp-protocol-version": "2026-07-28",
+        "mcp-method": "does/not/exist"
+      },
+      "body": "{\"jsonrpc\":\"2.0\",\"method\":\"does/not/exist\",\"id\":1,\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientCapabilities\":{}}}}",
+      "status": 404,
+      "content_type": "application/json",
+      "allow": "",
+      "reply": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"Method not found\"}}",
+      "group": "per-request"
+    },
+    {
+      "name": "lifecycle depth allowed",
+      "method": "POST",
+      "headers": {},
+      "body": "{\"jsonrpc\":\"2.0\",\"method\":\"ping\",\"id\":1,\"params\":{\"x\":[[[[[[[[[[[[[[[[[[[0]]]]]]]]]]]]]]]]]]]}}",
+      "status": 200,
+      "content_type": "application/json",
+      "allow": "",
+      "reply": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}",
+      "group": "negotiation"
+    },
+    {
+      "name": "rejection depth exceeded",
+      "method": "POST",
+      "headers": {},
+      "body": "{\"jsonrpc\":\"2.0\",\"method\":\"unknown\",\"id\":1,\"params\":{\"x\":[[[[[[[[[[[[[[[[[[[0]]]]]]]]]]]]]]]]]]]}}",
+      "status": 400,
+      "content_type": "application/json",
+      "allow": "",
+      "reply": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"Parse error\"}}",
+      "group": "negotiation"
+    }
+  ]
+}

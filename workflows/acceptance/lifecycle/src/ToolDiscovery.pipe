@@ -1,0 +1,26 @@
+// Copyright DockPipe contributors. SPDX-License-Identifier: Apache-2.0
+module Dockpipe.Mcp.Host;
+
+import PipeLang.Json;
+import PipeServe.Http;
+
+/// <summary>Fails isolated lifecycle tests if a request reaches ToolDiscovery.</summary>
+public Class ToolDiscovery {
+    /// <summary>Rejects unexpected tool handling without opening a network connection.</summary>
+    /// <param name="id">Submitted request ID.</param>
+    /// <param name="cursor">Submitted continuation.</param>
+    /// <param name="modern">Negotiated protocol mode.</param>
+    /// <param name="caller">Unused test credential.</param>
+    /// <param name="token">Cancels the fixture.</param>
+    /// <returns>Cancellation or an unexpected-dispatch failure.</returns>
+    public async Task<Result<HttpResponse?,string>> ListAsync(JsonNode id,
+        string cursor,
+        bool modern,
+        ByteBuffer caller,
+        CancellationToken token) {
+        if (token.IsCancellationRequested)
+            return Result<HttpResponse?,string>.Cancelled("Test cancelled");
+
+        return Result<HttpResponse?,string>.Failure("Unexpected tool handling in lifecycle test");
+    }
+}

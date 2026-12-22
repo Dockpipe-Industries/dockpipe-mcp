@@ -1,0 +1,258 @@
+// Copyright DockPipe contributors. SPDX-License-Identifier: Apache-2.0
+module Dockpipe.Mcp.Host;
+
+import PipeLang.Json;
+import PipeServe.Http;
+
+/// <summary>Handles authenticated MCP lifecycle requests before tool dispatch.</summary>
+public Class McpLifecycle {
+    private JsonReader reader;
+    private McpRequestFields fields;
+    private McpReplies replies;
+
+    /// <summary>Uses a request-scoped reader and keeps every borrowed node inside its document.</summary>
+    /// <param name="reader">Reader released by the caller after handling the request.</param>
+    public McpLifecycle(JsonReader reader) {
+        this.reader = reader;
+        fields = new McpRequestFields(reader);
+        replies = new McpReplies(reader);
+    }
+
+    /// <summary>Checks transport negotiation, validates JSON-RPC and serves lifecycle responses.</summary>
+    /// <param name="request">An authenticated request parsed by PipeServe.</param>
+    /// <param name="discovery">Per-request tool inventory adapter.</param>
+    /// <param name="calls">Workflow adapter for this request.</param>
+    /// <param name="token">Cancels parsing or encoding without returning a partial response.</param>
+    /// <returns>A complete response or cancellation without fallback.</returns>
+    public async Task<Result<HttpResponse?,string>> HandleAsync(HttpRequest request,
+        ToolDiscovery discovery,
+        ToolCalls calls,
+        CancellationToken token) {
+        if (token.IsCancellationRequested)
+            return Result<HttpResponse?,string>.Cancelled("MCP request cancelled");
+
+        if (request.method != "POST") {
+            var headers = Dictionary<string,string>.Empty();
+            headers.Add("Allow", "POST");
+            var body = ByteBuffer.FromUtf8("Method Not Allowed\n");
+            var response = HttpResponse(405, "text/plain; charset=utf-8", body, headers);
+            return Result<HttpResponse?,string>.Success(response);
+        }
+
+        var media = new McpMediaTypes();
+        var headers = request.headers;
+        bool accepts = media.Accepts(headers);
+        bool hasSession = headers.ContainsKey("mcp-session-id");
+        string version = "";
+        if (headers.ContainsKey("mcp-protocol-version"))
+            version = headers.At("mcp-protocol-version");
+
+        bool modern = version == McpVersions.Modern;
+        bool supported = !headers.ContainsKey("mcp-protocol-version") || modern || McpVersions.Handshake(version);
+        if (!supported && (!accepts || hasSession))
+            return replies.ErrorReply(null, 400, -32600, "Unsupported MCP protocol version", "", token);
+
+        if (!accepts)
+            return replies.ErrorReply(null, 400, -32600, "Expected an MCP Streamable HTTP JSON POST", "", token);
+
+        if (hasSession)
+            return replies.ErrorReply(null, 404, -32600, "MCP session not found", "", token);
+
+        var limits = new JsonReadLimits {
+            inputBytes = 16384,
+            nodes = 8192,
+            depth = 32,
+            decodedBytes = 16384,
+            nameBytes = 16384,
+            retainedBytes = 2097152
+        };
+        int document = try reader.BeginDocument(limits);
+        try {
+            var appended = reader.AppendDocument(document, request.body);
+            if (!appended.IsSuccess)
+                return replies.ErrorReply(null, 400, -32700, "Parse error", "", token);
+
+            var parsed = reader.CompleteDocument(document, token);
+            if (parsed.IsCancelled)
+                return Result<HttpResponse?,string>.Cancelled("MCP request cancelled");
+            if (!parsed.IsSuccess)
+                return replies.ErrorReply(null, 400, -32700, "Parse error", "", token);
+
+            var response = await RouteAsync(parsed.Value, headers, version, supported, modern, discovery, calls, token);
+            // A valid but oversized ID cannot be echoed within the protocol reply budget.
+            if (response.IsFailure && ReplyLimitExceeded(response.Error))
+                return replies.ErrorReply(null, 400, -32700, "Parse error", "", token);
+
+            return response;
+        } finally {
+            var closed = reader.CloseDocument(document);
+            if (!closed.IsSuccess)
+                throw Error(closed.Error);
+        }
+    }
+
+    private static bool ReplyLimitExceeded(string error) {
+        return error == "json.render.byte_limit" || error == "json.writer.byte_limit" || error == "json.writer.text_limit";
+    }
+
+    private async Task<Result<HttpResponse?,string>> RouteAsync(JsonNode root,
+        Dictionary<string,string> headers,
+        string version,
+        bool supported,
+        bool modern,
+        ToolDiscovery discovery,
+        ToolCalls calls,
+        CancellationToken token) {
+        if (try reader.Kind(root) != JsonKind.Object)
+            return replies.ErrorReply(null, 400, -32600, "Invalid Request", "", token);
+
+        var rpc = try fields.Text(root, "jsonrpc");
+        if (!rpc.HasValue || rpc.Value != "2.0")
+            return replies.ErrorReply(null, 400, -32600, "Invalid Request", "", token);
+
+        var id = try reader.FindMember(root, "id");
+        if (id.HasValue) {
+            var kind = try reader.Kind(id.Value);
+            if (kind != JsonKind.String && kind != JsonKind.Number)
+                return replies.ErrorReply(null, 400, -32600, "Invalid Request", "", token);
+        }
+
+        var method = try fields.Text(root, "method");
+        if (!method.HasValue)
+            return replies.ErrorReply(id, 400, -32600, "Invalid Request", "", token);
+
+        if (!supported)
+            return replies.ErrorReply(id, 400, -32022, "Unsupported protocol version", version, token);
+
+        var parameters = try fields.ObjectMember(root, "params");
+        var metadata = try fields.ObjectMember(parameters, "_meta");
+        var declared = try fields.Text(metadata, "io.modelcontextprotocol/protocolVersion");
+        if (modern || declared.HasValue || headers.ContainsKey("mcp-method") || headers.ContainsKey("mcp-name")) {
+            if (!headers.ContainsKey("mcp-protocol-version") || !headers.ContainsKey("mcp-method")
+                || headers.At("mcp-method") != method.Value || (declared.HasValue && declared.Value != version))
+                return replies.ErrorReply(id, 400, -32020, "MCP headers do not match the request", "", token);
+        }
+
+        if (modern) {
+            var capabilities = try fields.ObjectMember(metadata, "io.modelcontextprotocol/clientCapabilities");
+            if (!declared.HasValue || !capabilities.HasValue)
+                return replies.ErrorReply(id, 400, -32602, "Missing required MCP request metadata", "", token);
+        }
+
+        if (modern && (method.Value == "tools/call" || method.Value == "prompts/get" || method.Value == "resources/read")) {
+            string field = "name";
+            if (method.Value == "resources/read")
+                field = "uri";
+
+            var name = try fields.Text(parameters, field);
+            bool matches = false;
+            if (name.HasValue && headers.ContainsKey("mcp-name"))
+                matches = try McpName.Matches(headers.At("mcp-name"), name.Value, token);
+
+            if (!matches)
+                return replies.ErrorReply(id, 400, -32020, "Mcp-Name does not match the request", "", token);
+        }
+
+        if (method.Value == "tools/call" || method.Value == "tools/list") {
+            if (!id.HasValue)
+                return replies.Accepted();
+
+            string authorization = headers.At("authorization");
+            string credential = string.Utf8Slice(authorization, 7, string.Utf8Length(authorization) - 7);
+            var caller = ByteBuffer.FromUtf8(credential);
+            if (method.Value == "tools/call") {
+                var response = await calls.HandleAsync(root, id.Value, modern, caller, token);
+                return response;
+            }
+
+            var cursor = try fields.Text(parameters, "cursor");
+            bool malformedParams = !parameters.HasValue && (try reader.FindMember(root, "params")).HasValue;
+            bool malformedCursor = parameters.HasValue && !cursor.HasValue
+                && (try reader.FindMember(parameters.Value, "cursor")).HasValue;
+            if (malformedParams || malformedCursor) {
+                int status = 200;
+                if (modern)
+                    status = 400;
+
+                return replies.ErrorReply(id, status, -32602, "Invalid params or unavailable tool", "", token);
+            }
+
+            string continuation = "";
+            if (cursor.HasValue)
+                continuation = cursor.Value;
+
+            var page = await discovery.ListAsync(id.Value, continuation, modern, caller, token);
+            return page;
+        }
+
+        return Dispatch(root.document, method.Value, id, parameters, modern, token);
+    }
+
+    private Result<HttpResponse?,string> Dispatch(int document,
+        string method,
+        JsonNode? id,
+        JsonNode? parameters,
+        bool modern,
+        CancellationToken token) {
+        if (!id.HasValue && method == "notifications/initialized")
+            return replies.Accepted();
+
+        if (id.HasValue && method == "ping")
+            return replies.Reply(id.Value, modern, false, "", token);
+
+        if (id.HasValue && modern && method == "server/discover")
+            return replies.Reply(id.Value, true, true, "", token);
+
+        if (id.HasValue && !modern && method == "initialize") {
+            string negotiated = try fields.InitializeVersion(parameters);
+            if (negotiated != "")
+                return replies.Reply(id.Value, false, false, negotiated, token);
+        }
+
+        if (!(try WithinRejectionLimits(document, token)))
+            return replies.ErrorReply(null, 400, -32700, "Parse error", "", token);
+
+        if (!id.HasValue)
+            return replies.Accepted();
+
+        if (!modern && method == "initialize")
+            return replies.ErrorReply(id, 200, -32602, "Invalid params or unavailable tool", "", token);
+
+        int status = 200;
+        if (modern)
+            status = 404;
+
+        return replies.ErrorReply(id, status, -32601, "Method not found", "", token);
+    }
+
+    // Unhandled messages have a smaller parsing budget than valid lifecycle calls.
+    // Use the reader's own accounting for decoded names, nodes and retained storage.
+    private Result<bool,string> WithinRejectionLimits(int document, CancellationToken token) {
+        var limits = new JsonReadLimits {
+            inputBytes = 16384,
+            nodes = 2048,
+            depth = 16,
+            decodedBytes = 16384,
+            nameBytes = 4096,
+            retainedBytes = 1048576
+        };
+        int length = try reader.InputLength(document);
+        var bytes = try reader.InputSlice(document, 0, length);
+        int bounded = try reader.BeginDocument(limits);
+        try {
+            var appended = reader.AppendDocument(bounded, bytes);
+            if (!appended.IsSuccess)
+                return Result<bool,string>.Success(false);
+
+            var parsed = reader.CompleteDocument(bounded, token);
+            if (parsed.IsCancelled)
+                return Result<bool,string>.Cancelled("MCP request cancelled");
+
+            return Result<bool,string>.Success(parsed.IsSuccess);
+        } finally {
+            var closed = reader.CloseDocument(bounded);
+            if (!closed.IsSuccess)
+                throw Error(closed.Error);
+        }
+    }
+}

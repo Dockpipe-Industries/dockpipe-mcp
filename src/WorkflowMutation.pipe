@@ -1,5 +1,6 @@
 module Dockpipe.Mcp.Http;
 
+/// <summary>Carries the submitted workflow inputs for DockPipe to validate and authorize.</summary>
 public Record WorkflowMutation {
     public string revisionId = "";
     public string target = "";

@@ -1,0 +1,12 @@
+// Copyright DockPipe contributors. SPDX-License-Identifier: Apache-2.0
+module Dockpipe.Mcp.Host;
+
+import PipeLang.Json;
+
+/// <summary>Encodes one ordered inventory page with optional per-request metadata and continuation.</summary>
+public json(identity) Record ToolPage {
+    public string? ResultType json("resultType");
+    public McpResultMetadata? Metadata json("_meta");
+    public List<ListedTool> Tools json("tools");
+    public string? NextCursor json("nextCursor");
+}

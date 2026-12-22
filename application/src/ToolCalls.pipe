@@ -1,0 +1,152 @@
+// Copyright DockPipe contributors. SPDX-License-Identifier: Apache-2.0
+module Dockpipe.Mcp.Host;
+
+import DockPipe.WorkflowApi;
+import Dockpipe.Mcp.Http;
+import PipeLang.Json;
+import PipeServe.Http;
+
+/// <summary>Maps validated MCP tools to the workflow SDK without retrying failed calls.</summary>
+public Class ToolCalls {
+    private JsonReader reader;
+    private string origin;
+
+    /// <summary>Uses the current request reader and configured loopback runtime.</summary>
+    /// <param name="reader">Reader holding the validated envelope.</param>
+    /// <param name="runtimePort">Configured loopback service port.</param>
+    public ToolCalls(JsonReader reader, int runtimePort) {
+        this.reader = reader;
+        origin = "http://127.0.0.1:" + string.FromInt(runtimePort);
+    }
+
+    private static WorkflowRead? Select(Operation operation) {
+        if (operation == Operation.ListRuns)
+            return WorkflowRead.ListRuns;
+        if (operation == Operation.ReadRun)
+            return WorkflowRead.ReadRun;
+        if (operation == Operation.ReadRunEvents)
+            return WorkflowRead.ReadRunEvents;
+        if (operation == Operation.ListCommands)
+            return WorkflowRead.ListCommands;
+        if (operation == Operation.ReadRevision)
+            return WorkflowRead.ReadRevision;
+        if (operation == Operation.PlanWorkflow)
+            return WorkflowRead.PlanWorkflow;
+        if (operation == Operation.ReadApproval)
+            return WorkflowRead.ReadApproval;
+
+        return null;
+    }
+
+    /// <summary>Dispatches once and never retries a failed or cancelled submission.</summary>
+    /// <param name="root">Validated JSON-RPC request.</param>
+    /// <param name="id">Borrowed request identifier.</param>
+    /// <param name="modern">Indicates per-request metadata.</param>
+    /// <param name="caller">Credential verified for this request.</param>
+    /// <param name="token">Cancels the operation without replay.</param>
+    /// <returns>A complete protocol response or cancellation.</returns>
+    public async Task<Result<HttpResponse?,string>> HandleAsync(JsonNode root,
+        JsonNode id,
+        bool modern,
+        ByteBuffer caller,
+        CancellationToken token) {
+        int length = try reader.InputLength(root.document);
+        var body = try reader.InputSlice(root.document, 0, length);
+        var decoder = new McpWorkflowCallDecoder(reader);
+        var decoded = decoder.DecodeEnvelope(body, token);
+        if (decoded.IsCancelled)
+            return Result<HttpResponse?,string>.Cancelled("Tool decoding cancelled");
+        if (!decoded.IsSuccess)
+            return Invalid(id, modern, token);
+
+        var call = decoded.Value;
+        if (call.registryCapability || call.operation == Operation.EditDocument) {
+            if (call.implicitArguments) {
+                call.originalArguments = ByteBuffer.FromUtf8("{}");
+            } else {
+                var parameters = try reader.FindMember(root, "params");
+                var arguments = try reader.FindMember(parameters.Value, "arguments");
+                call.originalArguments = try reader.ValueInput(arguments.Value, token);
+            }
+        }
+
+        var read = Select(call.operation);
+        var writer = new ToolResponseWriter(reader, id, modern);
+        var limits = new JsonReadLimits {
+            inputBytes = 65536,
+            nodes = 2048,
+            depth = 16,
+            decodedBytes = 65536,
+            nameBytes = 4096,
+            retainedBytes = 1048576
+        };
+        int document = try reader.BeginDocument(limits);
+        try {
+            var output = Json.CreateValueOutput(reader, HttpLimits.MaximumResponseBytes);
+            try {
+                var client = new WorkflowClient(reader, output);
+                if (read.HasValue) {
+                    var result = await client.ReadAsync(origin, "v1", caller, read.Value,
+                        call.resource, call.after, 7000, document, token);
+                    if (result.IsCancelled)
+                        return Result<HttpResponse?,string>.Cancelled("Workflow read cancelled");
+                    if (!result.IsSuccess)
+                        return Failure(writer, id, modern, result.Error, false, token);
+
+                    var encoded = writer.Write(result.Value, false, "", token);
+                    if (encoded.IsFailure)
+                        return Invalid(id, modern, token);
+
+                    return encoded;
+                }
+
+                var input = SubmissionMapping.Map(call);
+                bool capability = call.operation == Operation.InvokeCapability;
+                bool mutation = !capability || call.registryCapability || input.Action == WorkflowAction.MonitorCancel;
+                var submitted = await client.SubmitAsync(origin, "v1", caller, input, 7000, document, token);
+                if (submitted.IsCancelled)
+                    return Result<HttpResponse?,string>.Cancelled("Workflow submission cancelled");
+                if (!submitted.IsSuccess)
+                    return Failure(writer, id, modern, submitted.Error, mutation, token);
+
+                var response = submitted.Value;
+                var reply = writer.Write(response.Reply, capability, response.ImageField, token);
+                if (reply.IsFailure)
+                    return Failure(writer, id, modern, reply.Error, mutation, token);
+
+                return reply;
+            } finally {
+                Json.ReleaseValueOutput(output);
+            }
+        } finally {
+            var closed = reader.CloseDocument(document);
+            if (!closed.IsSuccess)
+                throw Error(closed.Error);
+        }
+    }
+
+    private Result<HttpResponse?,string> Failure(ToolResponseWriter writer,
+        JsonNode id,
+        bool modern,
+        string error,
+        bool mutation,
+        CancellationToken token) {
+        if (error == "workflow.response_limit")
+            return writer.ErrorResult("DockPipe response exceeds PipeServe preview bounds", token);
+        if (error == "workflow.transport_unavailable")
+            return writer.ErrorResult("the loopback DockPipe service is unavailable", token);
+        if (!mutation || error == "workflow.operation_unavailable" || error == "workflow.invalid_submission")
+            return Invalid(id, modern, token);
+
+        return writer.ErrorResult("workflow REST service is unavailable", token);
+    }
+
+    private Result<HttpResponse?,string> Invalid(JsonNode id, bool modern, CancellationToken token) {
+        int status = 200;
+        if (modern)
+            status = 400;
+
+        var replies = new McpReplies(reader);
+        return replies.ErrorReply(id, status, -32602, "Invalid params or unavailable tool", "", token);
+    }
+}

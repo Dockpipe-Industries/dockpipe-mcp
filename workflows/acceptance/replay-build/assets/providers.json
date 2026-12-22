@@ -1,0 +1,4 @@
+{
+  "OpenSSL": "openssl-native.json",
+  "Rustls": "tls-sdk/lib/pipelang/tls-rustls/native.json"
+}

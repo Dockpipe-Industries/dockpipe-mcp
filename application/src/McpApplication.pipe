@@ -1,0 +1,85 @@
+// Copyright DockPipe contributors. SPDX-License-Identifier: Apache-2.0
+module Dockpipe.Mcp.Host;
+
+import PipeLang.Json;
+import PipeServe.Http;
+
+/// <summary>Restricts requests to the bound MCP endpoint before dispatching authenticated operations.</summary>
+public Class McpApplication : IHttpApplication {
+    private ByteBuffer core;
+    private CallerCredential caller;
+    private int runtimePort;
+    private int listenerPort;
+    private string authority = "";
+
+    /// <summary>Uses the configured loopback REST port for this host.</summary>
+    /// <param name="runtimePort">Port of the DockPipe runtime that authorizes and executes requests.</param>
+    /// <param name="caller">Verifier loaded before accepting requests.</param>
+    /// <param name="core">Verified descriptors for built-in tools.</param>
+    public McpApplication(int runtimePort, CallerCredential caller, ByteBuffer core) {
+        this.core = core;
+        this.caller = caller;
+        this.runtimePort = runtimePort;
+    }
+
+    /// <summary>Records the bound listener port before serving the first request.</summary>
+    /// <param name="port">Actual port selected by PipeServe, including for ephemeral listeners.</param>
+    public void SetListenerPort(int port) {
+        listenerPort = port;
+        authority = "127.0.0.1:" + string.FromInt(port);
+    }
+
+    private static Result<HttpResponse,string> Unauthorized() {
+        var headers = Dictionary<string,string>.Empty();
+        headers.Add("WWW-Authenticate", "Bearer");
+        var body = ByteBuffer.FromUtf8("{\"error\":\"authorization required\"}\n");
+        return Result<HttpResponse,string>.Success(HttpResponse(401, "application/json", body, headers));
+    }
+
+    private static Result<HttpResponse,string> Reject(int status, string message) {
+        var headers = Dictionary<string,string>.Empty();
+        var body = ByteBuffer.FromUtf8(message);
+        return Result<HttpResponse,string>.Success(HttpResponse(status, "text/plain; charset=utf-8", body, headers));
+    }
+
+    /// <summary>Checks the bound authority, optional browser origin and MCP path before forwarding credentials.</summary>
+    /// <param name="request">Parsed HTTP request with the current peer identity and caller headers.</param>
+    /// <param name="cancellation">Cancels dispatch for this request.</param>
+    /// <returns>The protocol response, cancellation or a transport-level dispatch failure.</returns>
+    public async Task<Result<HttpResponse,string>> Handle(HttpRequest request,
+        CancellationToken cancellation) {
+        if (cancellation.IsCancellationRequested)
+            return Result<HttpResponse,string>.Cancelled("MCP dispatch cancelled");
+
+        // PipeServe normalizes header names and rejects duplicate fields.
+        if (listenerPort == 0 || !request.headers.ContainsKey("host") || request.headers.At("host") != authority)
+            return Reject(403, "invalid Host\n");
+
+        if (request.headers.ContainsKey("origin") && request.headers.At("origin") != "https://" + authority)
+            return Reject(403, "invalid Origin\n");
+
+        if (request.path != "/mcp" && !string.StartsWith(request.path, "/mcp?"))
+            return Reject(404, "404 page not found\n");
+
+        if (!request.headers.ContainsKey("authorization"))
+            return Unauthorized();
+
+        var authenticated = try await caller.Authenticate(request.headers.At("authorization"), cancellation);
+        if (!authenticated)
+            return Unauthorized();
+
+        var reader = Json.CreateReader();
+        try {
+            var lifecycle = new McpLifecycle(reader);
+            var discovery = new ToolDiscovery(reader, core, runtimePort);
+            var calls = new ToolCalls(reader, runtimePort);
+            var handled = try await lifecycle.HandleAsync(request, discovery, calls, cancellation);
+            if (handled.HasValue)
+                return Result<HttpResponse,string>.Success(handled.Value);
+        } finally {
+            Json.ReleaseReader(reader);
+        }
+
+        return Result<HttpResponse,string>.Failure("Missing MCP response");
+    }
+}

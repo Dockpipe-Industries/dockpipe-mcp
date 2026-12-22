@@ -1,0 +1,12 @@
+// Copyright DockPipe contributors. SPDX-License-Identifier: Apache-2.0
+module Dockpipe.Mcp.Host;
+
+import PipeLang.Json;
+
+/// <summary>Represents a text block or a PNG returned by an explicitly declared image capability.</summary>
+public json(identity) Record ToolContent {
+    public string Type json("type");
+    public string? MimeType json("mimeType");
+    public string? Data json("data");
+    public string? Text json("text");
+}

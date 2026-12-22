@@ -4,12 +4,14 @@ module PipeServe.McpReplay;
 import PipeLang.Processes;
 import PipeLang.Json;
 
+/// <summary>Verifies paged tool discovery for the full runtime profile and installed MCP workflow.</summary>
 public Class ReplayInventory {
     private const int ToolCount = 129;
     private const int MaximumPages = 16;
 
     private JsonReader reader;
     private ReplayJson json;
+    private DescriptorReference reference;
     private string executable;
     private string workspace;
     private string origin;
@@ -18,10 +20,22 @@ public Class ReplayInventory {
     private HashSet<string> names = HashSet<string>.Empty();
     private HashSet<string> cursors = HashSet<string>.Empty();
 
-    public ReplayInventory(JsonReader reader, string executable, string workspace,
-                           string origin, string credentials, string bearerFile) {
+    /// <summary>Uses one reader for the reference and pages, with a private workspace for worker output.</summary>
+    /// <param name="reader">Caller-owned reader that must outlive all borrowed nodes.</param>
+    /// <param name="executable">Replay worker executable.</param>
+    /// <param name="workspace">Private working directory for page files.</param>
+    /// <param name="origin">MCP endpoint under test.</param>
+    /// <param name="credentials">Directory containing the TLS fixture credentials.</param>
+    /// <param name="bearerFile">Private file holding the caller credential.</param>
+    public ReplayInventory(JsonReader reader,
+        string executable,
+        string workspace,
+        string origin,
+        string credentials,
+        string bearerFile) {
         this.reader = reader;
         this.json = new ReplayJson(reader);
+        this.reference = new DescriptorReference(reader);
         this.executable = executable;
         this.workspace = workspace;
         this.origin = origin;
@@ -29,21 +43,35 @@ public Class ReplayInventory {
         this.bearerFile = bearerFile;
     }
 
-    public Result<int,string> Run(ReplaySession session, string expectedPath, CancellationToken token) {
-        var expectedBytes = try File.ReadBytes(expectedPath, 32768, token);
-        int expectedDocument = try reader.BeginDocument(new JsonReadLimits { inputBytes = 32768 });
+    /// <summary>Checks every advertised tool against the reviewed inventory in one session.</summary>
+    /// <param name="session">Active MCP session used throughout pagination.</param>
+    /// <param name="expectedPath">Path to the reviewed JSON descriptors keyed by name.</param>
+    /// <param name="token">Cancels endpoint checks, page requests and verification.</param>
+    /// <returns>The verified tool count, cancellation or a discovery error.</returns>
+    public Result<int,string> Run(ReplaySession session,
+        string expectedPath,
+        CancellationToken token) {
+        // Give the TLS probes their own evaluation budget before loading the full inventory.
+        try RunWorker(["check-endpoint", origin, bearerFile, credentials], "0", token);
+
+        var limits = new JsonReadLimits { inputBytes = DescriptorReference.MaximumBytes };
+        int document = try reader.BeginDocument(limits);
+
         try {
-            var expected = try json.Read(expectedDocument, expectedBytes, token);
-            if (try reader.Kind(expected) != JsonKind.Object || try reader.Count(expected) != ToolCount)
-                return Result<int,string>.Failure("expected all 129 pinned descriptors");
+            var inventory = try reference.Load(document, expectedPath, token);
+            if (try reader.Count(inventory) != ToolCount)
+                return Result<int,string>.Failure("Expected 129 reviewed MCP tool descriptors");
+
             try session.Connect(token);
-            return VerifyPages(session, expectedPath, token);
+            return VerifyPages(session, inventory, token);
         } finally {
-            json.Close(expectedDocument);
+            json.Close(document);
         }
     }
 
-    private Result<int,string> VerifyPages(ReplaySession session, string expectedPath, CancellationToken token) {
+    private Result<int,string> VerifyPages(ReplaySession session,
+        JsonNode inventory,
+        CancellationToken token) {
         string parameters = "{}";
         for (int page = 0; page < MaximumPages; page = page + 1) {
             string requestId = string.FromInt(page + 2);
@@ -56,15 +84,21 @@ public Class ReplayInventory {
                 var tools = try json.Member(result, "tools");
                 if (try reader.Kind(tools) != JsonKind.Array)
                     return Result<int,string>.Failure("discovery tools is not an array");
+
                 int count = try reader.Count(tools);
-                if (count > ToolCount - names.Count)
-                    return Result<int,string>.Failure("discovery returned too many descriptors");
-                for (int index = 0; index < count; index = index + 1)
-                    try CheckName(try reader.At(tools, index));
-                try VerifyDigests(pagePath, expectedPath, count, token);
+
+                for (int index = 0; index < count; index = index + 1) {
+                    var descriptor = try reader.At(tools, index);
+                    string name = try json.Text(try json.Member(descriptor, "name"));
+                    if (name == "" || !names.Add(name))
+                        return Result<int,string>.Failure("Empty or duplicate discovery name " + name);
+
+                    try reference.Check(inventory, name, descriptor, token);
+                }
 
                 var next = try reader.FindMember(result, "nextCursor");
                 if (!next.HasValue || try reader.Kind(next.Value) == JsonKind.Null) {
+                    try reference.CheckComplete(inventory, names, token);
                     if (names.Count != ToolCount || page == 0)
                         return Result<int,string>.Failure("discovery did not return 129 descriptors across multiple pages");
                     return Result<int,string>.Success(names.Count);
@@ -82,27 +116,12 @@ public Class ReplayInventory {
         return Result<int,string>.Failure("discovery exceeded the sixteen-page limit");
     }
 
-    private Result<void,string> CheckName(JsonNode descriptor) {
-        string name = try json.Text(try json.Member(descriptor, "name"));
-        if (name == "" || !names.Add(name))
-            return Result<void,string>.Failure("empty or duplicate discovery name " + name);
-        return Result<void,string>.Success();
-    }
-
-    private Result<void,string> FetchPage(string requestId, string parameters, string output, CancellationToken token) {
-        return RunWorker(["page", origin, bearerFile, credentials, requestId, parameters, output], "0", token);
-    }
-
-    private Result<void,string> VerifyDigests(string pagePath, string expectedPath, int count, CancellationToken token) {
-        for (int offset = 0; offset < count; offset = offset + ReplayDigest.BatchSize) {
-            int length = count - offset;
-            if (length > ReplayDigest.BatchSize)
-                length = ReplayDigest.BatchSize;
-
-            Array<string> arguments = ["digests", pagePath, expectedPath, string.FromInt(offset), string.FromInt(length)];
-            try RunWorker(arguments, string.FromInt(length), token);
-        }
-        return Result<void,string>.Success();
+    private Result<void,string> FetchPage(string requestId,
+        string parameters,
+        string output,
+        CancellationToken token) {
+        Array<string> arguments = ["page", origin, bearerFile, credentials, requestId, parameters, output];
+        return RunWorker(arguments, "0", token);
     }
 
     private Result<void,string> RunWorker(Array<string> arguments, string expected, CancellationToken token) {

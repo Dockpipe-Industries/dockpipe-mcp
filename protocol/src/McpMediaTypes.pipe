@@ -1,0 +1,109 @@
+// Copyright DockPipe contributors. SPDX-License-Identifier: Apache-2.0
+module Dockpipe.Mcp.Host;
+
+import PipeServe.Http;
+
+/// <summary>Checks the media types required by MCP Streamable HTTP after PipeServe parses the headers.</summary>
+public Class McpMediaTypes {
+    private HttpSyntax syntax;
+
+    /// <summary>Uses the same ASCII whitespace and case rules as the host parser.</summary>
+    public McpMediaTypes() {
+        syntax = new HttpSyntax();
+    }
+
+    /// <summary>Requires a JSON request and positive acceptance of both JSON and event streams.</summary>
+    /// <param name="headers">Case-normalized fields from a single POST request.</param>
+    /// <returns>True when both response types have an explicitly permitted alternative.</returns>
+    public bool Accepts(Dictionary<string,string> headers) {
+        if (!headers.ContainsKey("content-type") || !headers.ContainsKey("accept"))
+            return false;
+
+        string content = headers.At("content-type");
+        if (MediaType(content) != "application/json")
+            return false;
+
+        string choices = headers.At("accept");
+        bool json = false;
+        bool events = false;
+        int start = 0;
+        while (start < string.Utf8Length(choices)) {
+            int end = Delimiter(choices, ",", start);
+            string item = string.Utf8Slice(choices, start, end - start);
+            string media = MediaType(item);
+            if (media == "application/json" && Allowed(item))
+                json = true;
+            if (media == "text/event-stream" && Allowed(item))
+                events = true;
+
+            if (json && events)
+                return true;
+
+            start = end + 1;
+        }
+
+        return false;
+    }
+
+    private static int Delimiter(string text, string delimiter, int start) {
+        int position = string.Utf8IndexOf(text, delimiter, start);
+        if (position < 0)
+            return string.Utf8Length(text);
+
+        return position;
+    }
+
+    private string MediaType(string item) {
+        int end = Delimiter(item, ";", 0);
+        return syntax.LowerAscii(syntax.TrimAscii(string.Utf8Slice(item, 0, end)));
+    }
+
+    private bool Allowed(string item) {
+        int start = Delimiter(item, ";", 0) + 1;
+        while (start < string.Utf8Length(item)) {
+            int end = Delimiter(item, ";", start);
+            string parameter = string.Utf8Slice(item, start, end - start);
+            int equals = Delimiter(parameter, "=", 0);
+            string name = syntax.TrimAscii(string.Utf8Slice(parameter, 0, equals));
+
+            if (syntax.LowerAscii(name) == "q") {
+                int length = string.Utf8Length(parameter);
+                if (equals == length)
+                    return false;
+
+                string quality = string.Utf8Slice(parameter, equals + 1, length - equals - 1);
+                if (!PositiveQuality(syntax.TrimAscii(quality)))
+                    return false;
+            }
+
+            start = end + 1;
+        }
+
+        return true;
+    }
+
+    private static bool PositiveQuality(string value) {
+        int length = string.Utf8Length(value);
+        if (length == 0 || length > 5)
+            return false;
+
+        string whole = string.Utf8Slice(value, 0, 1);
+        if (whole != "0" && whole != "1")
+            return false;
+        if (length > 1 && string.Utf8Slice(value, 1, 1) != ".")
+            return false;
+
+        bool positive = whole == "1";
+        for (int index = 2; index < length; index = index + 1) {
+            string digit = string.Utf8Slice(value, index, 1);
+            if (string.Utf8IndexOf("0123456789", digit, 0) < 0)
+                return false;
+            if (whole == "1" && digit != "0")
+                return false;
+            if (digit != "0")
+                positive = true;
+        }
+
+        return positive;
+    }
+}

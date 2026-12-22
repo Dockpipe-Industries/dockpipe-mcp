@@ -1,0 +1,31 @@
+// Copyright DockPipe contributors. SPDX-License-Identifier: Apache-2.0
+module Dockpipe.Mcp.Host;
+
+/// <summary>Separates per-request MCP from versions negotiated by initialize.</summary>
+public Class McpVersions {
+    public const string Modern = "2026-07-28";
+    public const string DefaultHandshake = "2025-11-25";
+
+    /// <summary>Lists versions in server preference order for discovery and unsupported-version errors.</summary>
+    /// <returns>A fresh collection of wire version strings.</returns>
+    public static List<string> Supported() {
+        var versions = List<string>.Empty();
+        versions.Add(Modern);
+        versions.Add(DefaultHandshake);
+        versions.Add("2025-06-18");
+        versions.Add("2025-03-26");
+        return versions;
+    }
+
+    /// <summary>Checks whether a version can be negotiated by initialize.</summary>
+    /// <param name="version">Protocol version requested by the client.</param>
+    /// <returns>True only for a supported handshake version.</returns>
+    public static bool Handshake(string version) {
+        foreach (string supported in Supported()) {
+            if (version == supported && version != Modern)
+                return true;
+        }
+
+        return false;
+    }
+}

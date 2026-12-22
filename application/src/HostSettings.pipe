@@ -1,0 +1,44 @@
+// Copyright DockPipe contributors. SPDX-License-Identifier: Apache-2.0
+module Dockpipe.Mcp.Host;
+
+import PipeLang.Native;
+
+/// <summary>Reads the launcher's bounded environment settings before the listener opens.</summary>
+public Class HostSettings {
+    /// <summary>Reads a required certificate path, peer fingerprint or port string.</summary>
+    /// <param name="name">Environment key defined by the host launcher.</param>
+    /// <param name="token">Cancels the platform request.</param>
+    /// <returns>Nonempty UTF-8 text or a configuration failure without exposing its contents.</returns>
+    public static async Task<Result<string,string>> Required(string name, CancellationToken token) {
+        var key = NativePacket(0, ByteBuffer.FromUtf8(name));
+        var setting = await Native.CallAsync("environment_value", key, 4096, token);
+        if (setting.IsCancelled)
+            return Result<string,string>.Cancelled("Host configuration cancelled");
+        if (!setting.IsSuccess || setting.Value.scalar != 1 || setting.Value.bytes.Length == 0)
+            return Result<string,string>.Failure("Required host configuration unavailable");
+
+        return Result<string,string>.Success(setting.Value.bytes.DecodeUtf8());
+    }
+
+    /// <summary>Parses an unsigned decimal port without accepting signs or trailing bytes.</summary>
+    /// <param name="text">Nonempty environment text.</param>
+    /// <param name="ephemeral">Whether zero may request an ephemeral listener.</param>
+    /// <returns>A TCP port or a configuration error.</returns>
+    public static Result<int,string> Port(string text, bool ephemeral) {
+        int port = 0;
+        for (int index = 0; index < string.Utf8Length(text); index = index + 1) {
+            int digit = string.ByteAtOr(text, index, -1) - 48;
+            if (digit < 0 || digit > 9)
+                return Result<int,string>.Failure("Invalid host port");
+
+            port = port * 10 + digit;
+            if (port > 65535)
+                return Result<int,string>.Failure("Host port out of range");
+        }
+
+        if (text == "" || (!ephemeral && port == 0))
+            return Result<int,string>.Failure("Missing host port");
+
+        return Result<int,string>.Success(port);
+    }
+}

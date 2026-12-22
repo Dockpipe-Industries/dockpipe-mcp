@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: Apache-2.0
+module DockPipe.Mcp.Discovery;
+
+import PipeLang.Json;
+
+/// <summary>Exercises the adapter with an installed SDK and a separate REST-only runtime.</summary>
+public Class Entry {
+    /// <summary>Reads the private caller file and writes a complete inventory only after successful discovery.</summary>
+    /// <param name="arguments">Runtime origin, private credential file and inventory destination in order.</param>
+    /// <param name="token">Cancels file access, runtime discovery or serialization.</param>
+    /// <returns>The number of tools written, cancellation or an error.</returns>
+    public static Result<int,string> Run(Array<string> arguments,
+        CancellationToken token) {
+        if (arguments.Length != 3)
+            return Result<int,string>.Failure("Expected runtime origin, credential path and output path");
+
+        var caller = try File.ReadBytes(arguments.At(1), 4096, token);
+        var reader = Json.CreateReader();
+
+        try {
+            int document = try reader.BeginDocument(new JsonReadLimits { inputBytes = RuntimeTools.RegistryBytes });
+
+            try {
+                var output = Json.CreateValueOutput(reader, RuntimeTools.RegistryBytes);
+
+                try {
+                    var adapter = new RuntimeTools(reader, output);
+                    var tools = try adapter.Discover(arguments.At(0), caller, 8000, document, token);
+                    var inventory = new RuntimeInventory { Tools = tools };
+                    var codec = new RuntimeInventoryJsonCodec(reader, output);
+                    var encoded = try codec.Encode(inventory, false, token);
+
+                    try File.WriteBytesAtomic(arguments.At(2), encoded, RuntimeTools.RegistryBytes, token);
+                    return Result<int,string>.Success(tools.Count);
+                } finally {
+                    Json.ReleaseValueOutput(output);
+                }
+            } finally {
+                var closed = reader.CloseDocument(document);
+                if (!closed.IsSuccess)
+                    throw Error(closed.Error);
+            }
+        } finally {
+            Json.ReleaseReader(reader);
+        }
+    }
+}

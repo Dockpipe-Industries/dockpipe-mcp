@@ -1,8 +1,51 @@
 name: dockpipe-mcp-build
-description: Build the standalone MCP host from pinned SDK inputs.
+description: Restore the locked PipeLang application and build the standalone MCP host.
 docker_preflight: false
 steps:
+  - id: prepare
+    kind: host
+    cwd: repo
+    cmd: mkdir -p -- "${DOCKPIPE_MCP_BUILD_DIR:?}/tools"
+  - id: select-build-library
+    kind: host
+    cwd: repo
+    cmd: >-
+      jq -n --arg pin "${PIPELANG_SDK_MANIFEST_SHA256:?}"
+      '{protocol: "pipelang.source-library-references.v1",
+      libraries: [{sdk_library: "PipeLang.Processes", sdk_manifest_sha256: $pin}]}'
+      > "$DOCKPIPE_MCP_BUILD_DIR/tools/libraries.json"
+  - id: compile-build-tool
+    kind: host
+    cwd: repo
+    cmd: >-
+      "${PIPELANG_SDK_PREFIX:?}/bin/pipelang" build
+      --project-root "$PWD/workflows/build/managed"
+      --project-entry Build.pipe
+      --source-libraries "$DOCKPIPE_MCP_BUILD_DIR/tools/libraries.json"
+      --sdk-prefix "$PIPELANG_SDK_PREFIX"
+      --sdk-manifest "$PIPELANG_SDK_PREFIX/share/pipelang-model/sdk-manifest.json"
+      --sdk-manifest-sha256 "${PIPELANG_SDK_MANIFEST_SHA256:?}"
+      --link-sdk "${PIPELANG_LINK_SDK:?}"
+      --link-sdk-sha256 "${PIPELANG_LINK_SDK_SHA256:?}"
+      --llc "${PIPELANG_LLC:?}" --linker "${PIPELANG_LINKER:?}"
+      --target "$(jq -er --arg arch "$(uname -m)" '.[$arch]' workflows/build/managed/targets.json)"
+      --profile release --entry Dockpipe.Mcp.Build.Build.Run
+      --output "$DOCKPIPE_MCP_BUILD_DIR/tools/mcp-build"
   - id: build
     kind: host
     cwd: repo
-    cmd: cmake -DDOCKPIPE_MCP_OPERATION=build -P workflows/build/assets/scripts/dispatch.cmake
+    cmd: >-
+      "$DOCKPIPE_MCP_BUILD_DIR/tools/mcp-build"
+      "$PWD" "$DOCKPIPE_MCP_BUILD_DIR" "$PIPELANG_SDK_PREFIX"
+      "${DOCKPIPE_MCP_PACKAGE_ORIGIN:-public-https}"
+      "${DOCKPIPE_MCP_BUILD_NATIVE_HOST:-ON}"
+      "${DOCKPIPE_MCP_APPLICATION_REFERENCES:-}"
+      "${DOCKPIPE_MCP_APPLICATION_REFERENCES_SHA256:-}"
+      "$(jq -er --arg arch "$(uname -m)" '.[$arch]' workflows/build/managed/targets.json)"
+      "${PIPELANG_SDK_MANIFEST_SHA256:?}"
+      "${PIPELANG_LINK_SDK:?}" "${PIPELANG_LINK_SDK_SHA256:?}"
+      "${PIPELANG_LLC:?}" "${PIPELANG_LINKER:?}"
+      "${DOCKPIPE_MCP_APPLICATION_DEPENDENCIES:?}"
+      "${DOCKPIPE_MCP_APPLICATION_DEPENDENCIES_SHA256:?}"
+      "${PIPESERVE_PREFIX:?}" "${MCP_CURL_ARCHIVE:?}" "${MCP_CURL_ARCHIVE_SHA256:?}"
+      "${DOCKPIPE_MCP_APPLICATION:-ON}"

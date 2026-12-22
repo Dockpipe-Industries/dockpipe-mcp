@@ -1,0 +1,9 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Build;
+
+/// <summary>Names one checked static archive and the native operations it supplies.</summary>
+public Record ApplicationArchive {
+    public string path;
+    public string sha256;
+    public List<string> operations;
+}

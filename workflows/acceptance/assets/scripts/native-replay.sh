@@ -47,7 +47,7 @@ esac
     sha256sum --check --strict --status manifest.sha256
 ) || { printf 'Invalid MCP replay bundle or checksum manifest\n' >&2; exit 1; }
 
-descriptors="$PWD/workflows/acceptance/assets/scripts/legacy-tool-descriptors.sha256.json"
+descriptors="$PWD/workflows/acceptance/assets/scripts/tool-descriptors.v1.json"
 scratch=$(mktemp -d /tmp/dockpipe-mcp-native.XXXXXXXX)
 trap 'rm -rf -- "$scratch"' EXIT
 trap 'exit 1' HUP INT TERM

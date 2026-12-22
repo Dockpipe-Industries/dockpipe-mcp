@@ -1,0 +1,74 @@
+// Copyright DockPipe contributors. SPDX-License-Identifier: Apache-2.0
+module Dockpipe.Mcp.Host;
+
+import PipeLang.Json;
+import PipeServe.Http;
+
+/// <summary>Encodes sorted tools in bounded JSON-RPC pages without splitting descriptors.</summary>
+public Class ToolPageWriter {
+    private const int PageSize = 24;
+    private JsonReader reader;
+
+    /// <summary>Uses the open documents containing the original ID and schemas.</summary>
+    /// <param name="reader">Shared request reader.</param>
+    public ToolPageWriter(JsonReader reader) {
+        this.reader = reader;
+    }
+
+    /// <summary>Halves a page when its complete envelope exceeds the HTTP byte ceiling.</summary>
+    /// <param name="id">Borrowed JSON-RPC identifier.</param>
+    /// <param name="tools">Unsorted descriptors from this request.</param>
+    /// <param name="order">Ordinal index permutation for these descriptors.</param>
+    /// <param name="offset">Validated zero-based position in the sorted inventory.</param>
+    /// <param name="prefix">Cursor prefix for this inventory and feature set.</param>
+    /// <param name="modern">Include per-request result metadata.</param>
+    /// <param name="token">Cancels ordering and encoding.</param>
+    /// <returns>The first complete page that fits, or failure if even one tool cannot fit.</returns>
+    public Result<HttpResponse,string> Write(JsonNode id,
+        List<ListedTool> tools,
+        List<int> order,
+        int offset,
+        string prefix,
+        bool modern,
+        CancellationToken token) {
+        int count = tools.Count - offset;
+        if (count > PageSize)
+            count = PageSize;
+
+        while (true) {
+            var entries = List<ListedTool>.Empty();
+            for (int index = offset; index < offset + count; index = index + 1)
+                entries.Add(tools.At(order.At(index)));
+
+            var page = new ToolPage { Tools = entries };
+            if (modern) {
+                page.ResultType = "complete";
+                page.Metadata = McpResultMetadata(McpServerInfo("dockpipe", "1"));
+            }
+
+            if (offset + count < tools.Count)
+                page.NextCursor = prefix + string.FromInt(offset + count);
+
+            var response = Encode(ToolPageReply("2.0", id, page), token);
+            if (!response.IsFailure || count < 2)
+                return response;
+
+            if (response.Error != "json.writer.byte_limit" && response.Error != "json.render.byte_limit")
+                return response;
+
+            count = count / 2;
+        }
+    }
+
+    private Result<HttpResponse,string> Encode(ToolPageReply reply, CancellationToken token) {
+        var output = Json.CreateValueOutput(reader, HttpLimits.MaximumResponseBytes);
+        try {
+            var codec = new ToolPageReplyJsonCodec(reader, output);
+            var body = try codec.Encode(reply, false, token);
+            var headers = Dictionary<string,string>.Empty();
+            return Result<HttpResponse,string>.Success(HttpResponse(200, "application/json", body, headers));
+        } finally {
+            Json.ReleaseValueOutput(output);
+        }
+    }
+}

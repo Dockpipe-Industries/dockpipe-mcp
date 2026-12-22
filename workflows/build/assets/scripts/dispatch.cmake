@@ -28,15 +28,31 @@ function(run_checked timeout)
 endfunction()
 
 if(DOCKPIPE_MCP_OPERATION STREQUAL "build")
+    if(NOT "$ENV{DOCKPIPE_MCP_BUILD_NATIVE_HOST}" MATCHES "^(ON|OFF)?$")
+        message(FATAL_ERROR "DOCKPIPE_MCP_BUILD_NATIVE_HOST must be ON or OFF")
+    endif()
+    if(NOT "$ENV{DOCKPIPE_MCP_APPLICATION}" MATCHES "^(ON|OFF)?$")
+        message(FATAL_ERROR "DOCKPIPE_MCP_APPLICATION must be ON or OFF")
+    endif()
     set(native_arguments)
     if("$ENV{DOCKPIPE_MCP_BUILD_NATIVE_HOST}" STREQUAL "ON")
-        foreach(input PIPESERVE_HOST_SHA256 PIPELANG_LINK_SDK PIPELANG_LINK_SDK_SHA256
-                      PIPELANG_LLC PIPELANG_LINKER PIPESERVE_NATIVE_PROVIDER PIPESERVE_NATIVE_PROVIDER_SHA256
-                      MCP_CRYPTO_ARCHIVE MCP_CRYPTO_ARCHIVE_SHA256 MCP_CURL_ARCHIVE MCP_CURL_ARCHIVE_SHA256)
+        if("$ENV{DOCKPIPE_MCP_APPLICATION}" STREQUAL "OFF")
+            message(FATAL_ERROR "The native host requires the PipeLang application")
+        endif()
+        foreach(input DOCKPIPE_MCP_APPLICATION_REFERENCES DOCKPIPE_MCP_APPLICATION_DEPENDENCIES)
+            list(APPEND native_arguments "-D${input}=$ENV{${input}}" "-D${input}_SHA256=$ENV{${input}_SHA256}")
+        endforeach()
+        foreach(input PIPELANG_LINK_SDK PIPELANG_LINK_SDK_SHA256 PIPELANG_LLC PIPELANG_LINKER
+                      MCP_CURL_ARCHIVE MCP_CURL_ARCHIVE_SHA256)
             list(APPEND native_arguments "-D${input}=$ENV{${input}}")
         endforeach()
         list(APPEND native_arguments -DDOCKPIPE_MCP_BUILD_NATIVE_HOST=ON)
     else()
+        if("$ENV{DOCKPIPE_MCP_APPLICATION}" STREQUAL "ON" OR
+           NOT "$ENV{DOCKPIPE_MCP_APPLICATION_REFERENCES}" STREQUAL "" OR
+           NOT "$ENV{DOCKPIPE_MCP_APPLICATION_DEPENDENCIES}" STREQUAL "")
+            message(FATAL_ERROR "The PipeLang application requires the native host")
+        endif()
         list(APPEND native_arguments -DDOCKPIPE_MCP_BUILD_NATIVE_HOST=OFF)
     endif()
     run_checked(90 "${CMAKE_COMMAND}" -S . -B "${build_dir}" -DCMAKE_BUILD_TYPE=Release

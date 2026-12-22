@@ -1,0 +1,10 @@
+// Copyright DockPipe contributors. SPDX-License-Identifier: Apache-2.0
+module Dockpipe.Mcp.Host;
+
+import PipeLang.Json;
+
+/// <summary>Identifies the MCP server independently of the runtime REST version.</summary>
+public json(snake_case) Record McpServerInfo {
+    public string Name;
+    public string Version;
+}

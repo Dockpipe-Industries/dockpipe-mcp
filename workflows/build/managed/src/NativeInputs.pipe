@@ -1,0 +1,20 @@
+// Copyright DockPipe contributors. SPDX-License-Identifier: Apache-2.0
+module Dockpipe.Mcp.Build;
+
+/// <summary>Installed inputs for the selected Linux host and its contract tests.</summary>
+public Record NativeInputs {
+    public string Repository;
+    public string Directory;
+    public string Sdk;
+    public string SdkDigest;
+    public string Target;
+    public string LinkSdk;
+    public string LinkDigest;
+    public string Llc;
+    public string Linker;
+    public string Provider;
+    public string ProviderDigest;
+    public string PipeServe;
+    public string Curl;
+    public string CurlDigest;
+}

@@ -4,14 +4,20 @@ module NativeHttpClientProof;
 import PipeLang.Networking;
 import PipeLang.Tls;
 
+/// <summary>Serves one verified catalog and its workflow archive over loopback TLS.</summary>
 public Class CatalogPeer {
     private const int Loopback = 2130706433;
     private const int MaximumHeaderBytes = 16384;
     private const int TransferChunkBytes = 16384;
 
-    public static Result<void,string> Run(Array<string> arguments, CancellationToken token) {
-        if (arguments.Length != 3)
-            return Result<void,string>.Failure("expected catalog directory, fixture credentials and archive filename");
+    /// <summary>Serves two requests under a single deadline, then releases all sockets.</summary>
+    /// <param name="arguments">Private catalog directory, credentials, archive name and verified byte count.</param>
+    /// <param name="token">Cancels file access, TLS negotiation and transfer.</param>
+    /// <returns>Success after serving both responses and checking socket ownership.</returns>
+    public static Result<void,string> Run(Array<string> arguments,
+        CancellationToken token) {
+        if (arguments.Length != 4)
+            return Result<void,string>.Failure("expected catalog directory, credentials, archive name and size");
 
         string directory = arguments.At(0);
         string credentials = arguments.At(1);
@@ -19,7 +25,9 @@ public Class CatalogPeer {
         var certificate = try File.ReadBytes(credentials + "/server.crt", 262144, token);
         var privateKey = try File.ReadBytes(credentials + "/server.key", 262144, token);
         var catalog = try File.ReadBytes(directory + "/catalog.json", 4096, token);
-        var archive = try File.ReadBytes(directory + "/" + archiveName, 1048576, token);
+        int archiveSize = try ArchiveSize(arguments.At(3));
+
+
         var deadline = Tcp.DeadlineAfter(45000).deadline;
         var listener = Tcp.Listen(Loopback, 0, deadline, token);
         if (listener.outcome != TcpOutcome.Success)
@@ -28,8 +36,9 @@ public Class CatalogPeer {
         try {
             var port = ByteBuffer.FromUtf8(string.FromInt(listener.port));
             try File.WriteBytesAtomic(directory + "/port", port, 5, token);
-            Serve(listener.handle, deadline, certificate, privateKey, "catalog.json", catalog, token);
-            Serve(listener.handle, deadline, certificate, privateKey, archiveName, archive, token);
+            Serve(listener.handle, deadline, certificate, privateKey, "catalog.json", catalog, "", catalog.Length, token);
+            Serve(listener.handle, deadline, certificate, privateKey, archiveName, ByteBuffer.Empty(),
+                directory, archiveSize, token);
             if (Tcp.OpenCount().count != 1)
                 throw Error("catalog retained a transferred TCP ticket");
         } finally {
@@ -40,8 +49,35 @@ public Class CatalogPeer {
         return Result<void,string>.Success();
     }
 
-    private static void Serve(int listener, int deadline, ByteBuffer certificate, ByteBuffer privateKey,
-            string filename, ByteBuffer body, CancellationToken token) {
+    private static Result<int,string> ArchiveSize(string value) {
+        var digits = ByteBuffer.FromUtf8(value);
+        if (digits.Length == 0 || digits.Length > 8)
+            return Result<int,string>.Failure("Invalid workflow archive length");
+
+        int size = 0;
+        foreach (uint32 digit in digits) {
+            if (digit < 48u || digit > 57u)
+                return Result<int,string>.Failure("Invalid workflow archive length");
+
+            size = size * 10 + int.FromUInt32(digit) - 48;
+        }
+
+        if (size < 1 || size > 16777216)
+            return Result<int,string>.Failure("Workflow archive outside the catalog limit");
+
+        return Result<int,string>.Success(size);
+    }
+
+    /// <summary>Serves the in-memory manifest or reads the verified archive from the private staging directory.</summary>
+    private static void Serve(int listener,
+        int deadline,
+        ByteBuffer certificate,
+        ByteBuffer privateKey,
+        string filename,
+        ByteBuffer body,
+        string directory,
+        int size,
+        CancellationToken token) {
         var accepted = Tcp.Accept(listener, deadline, token);
         if (accepted.outcome != TcpOutcome.Success)
             throw Error("catalog could not accept a TCP connection");
@@ -62,9 +98,14 @@ public Class CatalogPeer {
             if (request.IndexOf(ByteBuffer.FromUtf8("GET /" + filename + " HTTP/1.1\r\n"), 0) != 0)
                 throw Error("unexpected catalog request");
             var header = ByteBuffer.FromUtf8("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " +
-                string.FromInt(body.Length) + "\r\n\r\n");
+                string.FromInt(size) + "\r\n\r\n");
             WriteAll(session, header, token);
-            WriteAll(session, body, token);
+            if (directory == "")
+                WriteAll(session, body, token);
+            else
+                WriteArchive(session, directory, size, token);
+
+
             var finished = Tls.Close(session, token);
             if (!finished.IsSuccess)
                 throw Error("catalog failed to close TLS cleanly");
@@ -85,7 +126,27 @@ public Class CatalogPeer {
         return header;
     }
 
-    private static void WriteAll(TlsSession session, ByteBuffer bytes, CancellationToken token) {
+    /// <summary>Streams a bounded snapshot and fails if a fragment is missing, empty or exceeds the promised size.</summary>
+    private static void WriteArchive(TlsSession session,
+        string directory,
+        int size,
+        CancellationToken token) {
+        int offset = 0;
+        while (offset < size) {
+            string path = directory + "/archive-" + string.FromInt(offset);
+            var part = File.ReadBytes(path, 524288, token);
+            if (!part.IsSuccess || part.Value.Length == 0 || part.Value.Length > size - offset)
+                throw Error("Invalid workflow archive fragment");
+
+            WriteAll(session, part.Value, token);
+            offset = offset + part.Value.Length;
+        }
+    }
+
+    /// <summary>Advances by the actual TLS write count and rejects invalid progress.</summary>
+    private static void WriteAll(TlsSession session,
+        ByteBuffer bytes,
+        CancellationToken token) {
         int offset = 0;
         while (offset < bytes.Length) {
             int length = bytes.Length - offset;

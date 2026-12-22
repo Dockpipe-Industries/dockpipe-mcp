@@ -1,10 +1,29 @@
 // SPDX-License-Identifier: Apache-2.0
 module PipeServe.Build;
 
+/// <summary>Compiles replay executables for the installed SDK target.</summary>
 public Class McpFixtureBuild {
-    public static Result<void,string> Compile(BuildInputs inputs, string references, string outputDirectory,
-                                               string project, string moduleName, string name, string dependencies,
-                                               string dependencyPin, CancellationToken token) {
+    /// <summary>Build a fixture with verified references and native libraries.</summary>
+    /// <param name="inputs">Admitted SDK and linker inputs.</param>
+    /// <param name="references">Source library inventory.</param>
+    /// <param name="outputDirectory">Private fixture output directory.</param>
+    /// <param name="project">Fixture source root.</param>
+    /// <param name="moduleName">Module containing the entry point.</param>
+    /// <param name="name">Fixture class and executable name.</param>
+    /// <param name="dependencies">Staged dependency manifest.</param>
+    /// <param name="dependencyPin">Expected manifest digest.</param>
+    /// <param name="token">Cancels compilation before the compiler deadline.</param>
+    /// <returns>Success, cancellation or a target or compiler failure.</returns>
+    public static Result<void,string> Compile(BuildInputs inputs,
+        string references,
+        string outputDirectory,
+        string project,
+        string moduleName,
+        string name,
+        string dependencies,
+        string dependencyPin,
+        CancellationToken token) {
+        string target = try ReplayDependencies.Target(inputs.sdk, token);
         Array<string> arguments = [
             "build", "--project-root", project, "--project-entry", name + ".pipe",
             "--resource-budget", inputs.repository + "/tests/mcp-compiler-budget.json",
@@ -13,7 +32,7 @@ public Class McpFixtureBuild {
             "--sdk-manifest-sha256", inputs.sdkDigest, "--link-sdk", inputs.linkSdk,
             "--link-sdk-sha256", inputs.linkDigest, "--llc", inputs.llvm, "--linker", inputs.linker,
             "--native-dependencies", dependencies, "--native-dependencies-sha256", dependencyPin,
-            "--entry", moduleName + "." + name + ".Run", "--profile", "release", "--target", "linux-x64",
+            "--entry", moduleName + "." + name + ".Run", "--profile", "release", "--target", target,
             "--output", outputDirectory + "/" + name
         ];
         return Command.Execute(inputs.sdk + "/bin/pipelang", arguments, outputDirectory, 90000, token);

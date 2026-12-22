@@ -1,0 +1,42 @@
+// Copyright DockPipe contributors. SPDX-License-Identifier: Apache-2.0
+module Dockpipe.Mcp.Host;
+
+import PipeLang.Native;
+import PipeLang.Crypto;
+
+/// <summary>Loads the reviewed built-ins once from the installed host directory.</summary>
+public Class CoreTools {
+    private const string Digest = "2132e13b8b71233d5b1c2f78400dc51447a6072225502297698a92942bf7ce42";
+
+    /// <summary>Resolves the executable, reads its bounded sibling asset and verifies the content pin.</summary>
+    /// <param name="token">Cancels path resolution, reading or hashing.</param>
+    /// <returns>Verified descriptor bytes or a startup failure.</returns>
+    public static async Task<Result<ByteBuffer,string>> Load(CancellationToken token) {
+        var path = await Native.CallAsync("current_executable", NativePacket(0, ByteBuffer.Empty()), 4096, token);
+        if (path.IsCancelled)
+            return Result<ByteBuffer,string>.Cancelled("Host path lookup cancelled");
+        if (!path.IsSuccess)
+            return Result<ByteBuffer,string>.Failure("Cannot locate MCP host");
+
+        string executable = path.Value.bytes.DecodeUtf8();
+        int separator = string.Utf8IndexOf(executable, "/", 0);
+        int directory = 0;
+        while (separator >= 0) {
+            directory = separator + 1;
+            separator = string.Utf8IndexOf(executable, "/", directory);
+        }
+
+        if (directory == 0 || !string.StartsWith(executable, "/"))
+            return Result<ByteBuffer,string>.Failure("Absolute MCP host path required");
+
+        string asset = string.Utf8Slice(executable, 0, directory) + "core-tools.v1.json";
+        var content = try File.ReadBytes(asset, 262144, token);
+        var digest = await Sha256.HashAsync(content, token);
+        if (digest.IsCancelled)
+            return Result<ByteBuffer,string>.Cancelled("Core tool verification cancelled");
+        if (!digest.IsSuccess || InventoryCursor.Hex(digest.Value) != Digest)
+            return Result<ByteBuffer,string>.Failure("Invalid MCP core tool inventory");
+
+        return Result<ByteBuffer,string>.Success(content);
+    }
+}

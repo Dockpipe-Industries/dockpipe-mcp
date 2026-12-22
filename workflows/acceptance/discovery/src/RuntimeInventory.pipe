@@ -1,0 +1,9 @@
+// SPDX-License-Identifier: Apache-2.0
+module DockPipe.Mcp.Discovery;
+
+import PipeLang.Json;
+
+/// <summary>Serializes the runtime portion of discovery for independent fixture comparison.</summary>
+public json(snake_case) Record RuntimeInventory {
+    public List<ToolDescriptor> Tools;
+}

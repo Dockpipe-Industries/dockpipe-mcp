@@ -1,0 +1,4 @@
+{
+  "x86_64": "linux-x64",
+  "aarch64": "linux-arm64"
+}

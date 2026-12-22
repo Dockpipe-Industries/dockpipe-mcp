@@ -5,6 +5,7 @@ import PipeLang.Json;
 import PipeServe.Client;
 import PipeServe.Client.Native;
 
+/// <summary>Exercises session and per-request MCP behavior over mutual TLS.</summary>
 public Class ReplaySession {
     private JsonReader reader;
     private ReplayJson json;
@@ -13,7 +14,15 @@ public Class ReplaySession {
     private ClientTlsIdentity identity;
     private string protocol = "";
 
-    public ReplaySession(JsonReader reader, string origin, string bearer, ClientTlsIdentity identity) {
+    /// <summary>Binds replay requests to one listener and client identity.</summary>
+    /// <param name="reader">Shared reader for response documents.</param>
+    /// <param name="origin">Loopback HTTPS origin.</param>
+    /// <param name="bearer">Caller credential kept out of diagnostics.</param>
+    /// <param name="identity">Mutual TLS identity for this fixture.</param>
+    public ReplaySession(JsonReader reader,
+        string origin,
+        string bearer,
+        ClientTlsIdentity identity) {
         this.reader = reader;
         this.json = new ReplayJson(reader);
         this.origin = origin;
@@ -21,6 +30,33 @@ public Class ReplaySession {
         this.identity = identity;
     }
 
+    /// <summary>Checks routing before sending a bearer or opening an MCP session.</summary>
+    /// <param name="token">Cancels the remaining loopback requests.</param>
+    /// <returns>Failure if origin, path or caller checks run in the wrong order.</returns>
+    public Result<void,string> VerifyEndpoint(CancellationToken token) {
+        try ExpectRejection("/mcp/other", "https://example.invalid", 403, "invalid Origin\n", token);
+        try ExpectRejection("/mcp/other", origin, 404, "404 page not found\n", token);
+        return ExpectRejection("/mcp?probe=1", origin, 401, "{\"error\":\"authorization required\"}\n", token);
+    }
+
+    private Result<void,string> ExpectRejection(string target,
+        string browserOrigin,
+        int status,
+        string body,
+        CancellationToken token) {
+        var request = new ClientRequest { method = "POST", origin = origin, target = target, tls = identity };
+        request.headers.Add(ClientHeader("Origin", ByteBuffer.FromUtf8(browserOrigin)));
+
+        var response = try HttpClient.Send(request, token);
+        if (response.status != status || response.body.DecodeUtf8() != body)
+            return Result<void,string>.Failure("Unexpected endpoint response for " + target + " from " + browserOrigin);
+
+        return Result<void,string>.Success();
+    }
+
+    /// <summary>Negotiates the pinned protocol and acknowledges initialization for this session.</summary>
+    /// <param name="token">Cancels negotiation and response decoding.</param>
+    /// <returns>Success when the listener accepts the initialized notification.</returns>
     public Result<void,string> Connect(CancellationToken token) {
         var parameters = InitializeRequest("2025-11-25", Dictionary<string,string>.Empty(),
             ClientIdentity("dockpipe-wire-contract", "1"));
@@ -42,7 +78,16 @@ public Class ReplaySession {
         return Result<void,string>.Success();
     }
 
-    public Result<ClientResponse,string> Call(int requestId, string method, string parameters, CancellationToken token) {
+    /// <summary>Sends a JSON-RPC request and checks HTTP status and media type.</summary>
+    /// <param name="requestId">Numeric correlation ID.</param>
+    /// <param name="method">RPC method name.</param>
+    /// <param name="parameters">Encoded method parameters.</param>
+    /// <param name="token">Cancels encoding and transport.</param>
+    /// <returns>The bounded JSON response or the request error.</returns>
+    public Result<ClientResponse,string> Call(int requestId,
+        string method,
+        string parameters,
+        CancellationToken token) {
         var response = try HttpClient.Send(Request(try json.EncodeEnvelope(requestId, method, parameters, token)), token);
         if (response.status != 200)
             return Result<ClientResponse,string>.Failure(method + " returned HTTP " + string.FromInt(response.status));
@@ -53,7 +98,16 @@ public Class ReplaySession {
         return Result<ClientResponse,string>.Failure(method + " returned a non-JSON response");
     }
 
-    public Result<JsonNode,string> ReadResult(int document, ByteBuffer body, string requestId, CancellationToken token) {
+    /// <summary>Checks the RPC version, numeric ID and result shape.</summary>
+    /// <param name="document">Open reader document that owns the returned node.</param>
+    /// <param name="body">Response bytes to decode.</param>
+    /// <param name="requestId">Expected decimal ID.</param>
+    /// <param name="token">Cancels decoding.</param>
+    /// <returns>A result object valid until the caller closes the document.</returns>
+    public Result<JsonNode,string> ReadResult(int document,
+        ByteBuffer body,
+        string requestId,
+        CancellationToken token) {
         var root = try json.Read(document, body, token);
         string version = try json.Text(try json.Member(root, "jsonrpc"));
         var id = try json.Member(root, "id");
@@ -68,14 +122,32 @@ public Class ReplaySession {
         return Result<JsonNode,string>.Success(result);
     }
 
-    public Result<int,string> FetchDiscoveryPage(string requestId, string parameters, string output, CancellationToken token) {
+    /// <summary>Fetches one page of tools with the legacy protocol.</summary>
+    /// <param name="requestId">Decimal RPC ID.</param>
+    /// <param name="parameters">Encoded pagination parameters.</param>
+    /// <param name="output">Destination for the bounded JSON response.</param>
+    /// <param name="token">Cancels the request or file write.</param>
+    /// <returns>Zero after the page is written or a replay error.</returns>
+    public Result<int,string> FetchDiscoveryPage(string requestId,
+        string parameters,
+        string output,
+        CancellationToken token) {
         protocol = "2025-11-25";
         var response = try Call(try ReplayDigest.Decimal(requestId), "tools/list", parameters, token);
         try File.WriteBytesAtomic(output, response.body, 65536, token);
         return Result<int,string>.Success(0);
     }
 
-    public Result<int,string> LegacyTool(string tool, string input, string output, CancellationToken token) {
+    /// <summary>Invokes a tool with the legacy protocol.</summary>
+    /// <param name="tool">Tool name.</param>
+    /// <param name="input">Path to the encoded arguments.</param>
+    /// <param name="output">Destination for the bounded response.</param>
+    /// <param name="token">Cancels file access, encoding and transport.</param>
+    /// <returns>Zero after the response is written or a replay error.</returns>
+    public Result<int,string> LegacyTool(string tool,
+        string input,
+        string output,
+        CancellationToken token) {
         protocol = "2025-11-25";
         var parameters = try File.ReadBytes(input, 16384, token);
         var response = try Call(1, "tools/call", try json.EncodeTool(tool, parameters.DecodeUtf8(), token), token);
@@ -83,7 +155,18 @@ public Class ReplaySession {
         return Result<int,string>.Success(0);
     }
 
-    public Result<int,string> ModernCall(string method, string tool, string input, string output, CancellationToken token) {
+    /// <summary>Verifies a per-request response has JSON content and no session ID.</summary>
+    /// <param name="method">RPC method name.</param>
+    /// <param name="tool">Tool name for a tool call.</param>
+    /// <param name="input">Path to the encoded parameters.</param>
+    /// <param name="output">Destination for the bounded response.</param>
+    /// <param name="token">Cancels file access, encoding and transport.</param>
+    /// <returns>Zero after the response is written or a replay error.</returns>
+    public Result<int,string> ModernCall(string method,
+        string tool,
+        string input,
+        string output,
+        CancellationToken token) {
         protocol = ReplayRpc.ModernVersion;
         var parameters = try File.ReadBytes(input, 16384, token);
         var request = Request(try json.EncodeEnvelope(1, method, parameters.DecodeUtf8(), token));
@@ -108,7 +191,14 @@ public Class ReplaySession {
         return Result<int,string>.Success(0);
     }
 
-    public Result<ClientRequest,string> ToolRequest(string name, string arguments, CancellationToken token) {
+    /// <summary>Prepares a legacy tool call for transport by the fixture.</summary>
+    /// <param name="name">Tool name.</param>
+    /// <param name="arguments">Encoded tool arguments.</param>
+    /// <param name="token">Cancels request encoding.</param>
+    /// <returns>An unsent request containing caller credentials. Keep it out of logs.</returns>
+    public Result<ClientRequest,string> ToolRequest(string name,
+        string arguments,
+        CancellationToken token) {
         protocol = "2025-11-25";
         string parameters = try json.EncodeTool(name, arguments, token);
         string body = try json.EncodeEnvelope(1, "tools/call", parameters, token);

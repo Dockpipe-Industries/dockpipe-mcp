@@ -1,0 +1,131 @@
+// Copyright DockPipe contributors. SPDX-License-Identifier: Apache-2.0
+module Dockpipe.Mcp.Host;
+
+import DockPipe.WorkflowApi;
+import PipeLang.Crypto;
+import PipeLang.Json;
+import PipeServe.Http;
+
+/// <summary>Discovers one tool page under the authenticated caller's current permissions.</summary>
+public Class ToolDiscovery {
+    private const int RegistryBytes = 262144;
+    private JsonReader reader;
+    private McpReplies replies;
+    private ByteBuffer core;
+    private string origin;
+
+    /// <summary>Uses the request reader for the envelope and both tool documents.</summary>
+    /// <param name="reader">Reader owned by this request.</param>
+    /// <param name="core">Verified built-in descriptor bytes from host startup.</param>
+    /// <param name="runtimePort">Configured loopback REST port.</param>
+    public ToolDiscovery(JsonReader reader, ByteBuffer core, int runtimePort) {
+        this.reader = reader;
+        this.core = core;
+        replies = new McpReplies(reader);
+        origin = "http://127.0.0.1:" + string.FromInt(runtimePort);
+    }
+
+    /// <summary>Reads a validated list request and resolves it without retrying through compatibility dispatch.</summary>
+    /// <param name="id">Borrowed request identifier.</param>
+    /// <param name="cursor">Optional continuation, empty for the first page.</param>
+    /// <param name="modern">Use per-request HTTP error statuses.</param>
+    /// <param name="caller">Verified bearer bytes for this request only.</param>
+    /// <param name="token">Cancels the exchange, probes, digest or response generation.</param>
+    /// <returns>A complete page or a protocol error. Cancellation does not produce a response.</returns>
+    public async Task<Result<HttpResponse?,string>> ListAsync(JsonNode id,
+        string cursor,
+        bool modern,
+        ByteBuffer caller,
+        CancellationToken token) {
+        if (cursor != "" && !string.StartsWith(cursor, InventoryCursor.Version))
+            return InvalidCursor(id, modern, token);
+
+        var limits = new JsonReadLimits {
+            inputBytes = RegistryBytes,
+            nodes = 32768,
+            depth = 32,
+            decodedBytes = RegistryBytes,
+            nameBytes = 8192,
+            retainedBytes = 2097152
+        };
+        int registry = try reader.BeginDocument(limits);
+        try {
+            int builtin = try reader.BeginDocument(limits);
+            try {
+                var output = Json.CreateValueOutput(reader, RegistryBytes);
+                try {
+                    var client = new WorkflowClient(reader, output);
+                    var inventory = new ToolInventory(reader, output);
+                    var observed = await client.SnapshotAsync(origin, "v1", caller, registry, RegistryBytes, token);
+                    if (observed.IsCancelled)
+                        return Result<HttpResponse?,string>.Cancelled("Tool discovery cancelled");
+                    if (!observed.IsSuccess)
+                        return Unavailable(id, modern, token);
+
+                    var state = observed.Value;
+                    try reader.AppendDocument(builtin, core);
+                    var root = try reader.CompleteDocument(builtin, token);
+                    var tools = try inventory.Collect(root, state, token);
+                    var order = try ToolOrder.Order(tools, token);
+
+                    int length = try reader.InputLength(registry);
+                    var raw = try reader.InputSlice(registry, 0, length);
+                    var digest = await Sha256.HashAsync(raw, token);
+                    if (digest.IsCancelled)
+                        return Result<HttpResponse?,string>.Cancelled("Tool discovery cancelled");
+                    if (!digest.IsSuccess)
+                        return Unavailable(id, modern, token);
+
+                    bool commands = state.Commands.HasValue && state.Commands.Value;
+                    bool environment = state.EnvironmentApply.HasValue && state.EnvironmentApply.Value;
+                    string prefix = InventoryCursor.Prefix(digest.Value, commands, environment);
+                    int offset = InventoryCursor.Offset(cursor, prefix);
+                    if (offset < 0 && (!state.Commands.HasValue || !state.EnvironmentApply.HasValue))
+                        return Unavailable(id, modern, token);
+                    if (offset < 0)
+                        return InvalidCursor(id, modern, token);
+
+                    if (offset > tools.Count)
+                        return InvalidCursor(id, modern, token);
+
+                    var writer = new ToolPageWriter(reader);
+                    var page = writer.Write(id, tools, order, offset, prefix, modern, token);
+                    if (page.IsCancelled)
+                        return Result<HttpResponse?,string>.Cancelled("Tool discovery cancelled");
+                    if (!page.IsSuccess)
+                        return Unavailable(id, modern, token);
+
+                    return Result<HttpResponse?,string>.Success(page.Value);
+                } finally {
+                    Json.ReleaseValueOutput(output);
+                }
+            } finally {
+                Close(builtin);
+            }
+        } finally {
+            Close(registry);
+        }
+    }
+
+    private void Close(int document) {
+        var closed = reader.CloseDocument(document);
+        if (!closed.IsSuccess)
+            throw Error(closed.Error);
+    }
+
+    private Result<HttpResponse?,string> InvalidCursor(JsonNode id, bool modern, CancellationToken token) {
+        int status = 200;
+        if (modern)
+            status = 400;
+
+        return replies.ErrorReply(id, status, -32602, "Invalid params or unavailable tool", "", token);
+    }
+
+    private Result<HttpResponse?,string> Unavailable(JsonNode id, bool modern, CancellationToken token) {
+        int status = 200;
+        if (modern)
+            status = 502;
+
+        return replies.ErrorReply(id, status, -32603, "DockPipe tool discovery failed", "", token);
+    }
+}

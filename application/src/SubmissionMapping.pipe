@@ -1,0 +1,67 @@
+// Copyright DockPipe contributors. SPDX-License-Identifier: Apache-2.0
+module Dockpipe.Mcp.Host;
+
+import DockPipe.WorkflowApi;
+import Dockpipe.Mcp.Http;
+
+/// <summary>Translates validated tool arguments without choosing REST routes or authorizing work.</summary>
+public Class SubmissionMapping {
+    /// <summary>Maps a single non-read tool to a workflow SDK submission.</summary>
+    /// <param name="call">Decoded input including original opaque argument bytes.</param>
+    /// <returns>Typed service request. An unknown operation is rejected by the client.</returns>
+    public static WorkflowSubmission Map(McpWorkflowCall call) {
+        var input = new WorkflowSubmission {
+            Resource = call.resource,
+            Capability = call.capability,
+            Document = call.originalArguments,
+            Command = call.requiresCommandTools
+        };
+
+        if (call.operation == Operation.ValidateWorkflow) {
+            input.Action = WorkflowAction.ValidateWorkflow;
+            input.Yaml = call.payload.yaml;
+            input.Artifacts = call.payload.artifacts;
+        } else if (call.operation == Operation.PrepareCommand) {
+            input.Action = WorkflowAction.PrepareCommand;
+            input.Arguments = call.arguments;
+        } else if (call.operation == Operation.StartRun || call.operation == Operation.StartEnvironmentApply) {
+            input.Action = WorkflowAction.StartRun;
+            if (call.operation == Operation.StartEnvironmentApply)
+                input.Action = WorkflowAction.ApplyEnvironment;
+
+            input.Resource = call.payload.revisionId;
+            input.Target = call.payload.target;
+            input.ApprovalId = call.payload.approvalId;
+            input.IdempotencyKey = call.payload.idempotencyKey;
+        } else if (call.operation == Operation.EditDocument) {
+            input.Action = WorkflowAction.EditDocument;
+        } else if (call.operation == Operation.CancelRun) {
+            input.Action = WorkflowAction.CancelRun;
+        } else if (call.operation == Operation.InvokeCapability) {
+            input.Action = CapabilityAction(call);
+            input.Path = call.artifactPath;
+            input.Offset = call.offset;
+            input.Limit = call.limit;
+            input.Summary = call.summary;
+        }
+
+        return input;
+    }
+
+    private static WorkflowAction CapabilityAction(McpWorkflowCall call) {
+        if (call.registryCapability)
+            return WorkflowAction.InvokeCapability;
+        if (call.capability == "dockpipe.run.monitor")
+            return WorkflowAction.Monitor;
+        if (call.capability == "dockpipe.run.monitor.log")
+            return WorkflowAction.MonitorLog;
+        if (call.capability == "dockpipe.run.monitor.cancel")
+            return WorkflowAction.MonitorCancel;
+        if (call.capability == "dockpipe.run.artifacts.list")
+            return WorkflowAction.ListArtifacts;
+        if (call.capability == "dockpipe.run.artifacts.read")
+            return WorkflowAction.ReadArtifact;
+
+        return WorkflowAction.Unknown;
+    }
+}
