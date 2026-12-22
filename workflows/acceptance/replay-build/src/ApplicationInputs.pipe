@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Build;
+
+import PipeLang.Json;
+
+/// <summary>Extends the replay's verified Linux provider with the application bindings.</summary>
+public Class ApplicationInputs {
+    /// <summary>Checks the REST test library and stages native archives in a private workflow directory.</summary>
+    /// <param name="values">Operation, pinned language source, installed SDK, replay directory and output.</param>
+    /// <param name="token">Cancels verification, compilation and writing.</param>
+    /// <returns>Zero after writing the dependency manifest, cancellation or a build failure.</returns>
+    public static Result<int,string> Run(List<string> values,
+        CancellationToken token) {
+        if (values.Count != 5)
+            return Result<int,string>.Failure("expected source, SDK, replay and output directories");
+
+        string language = try BuildArguments.Absolute(values.At(1), token);
+        string sdk = try BuildArguments.Absolute(values.At(2), token);
+        string replay = try BuildArguments.Absolute(values.At(3), token);
+        string work = try BuildArguments.Absolute(values.At(4), token);
+        string output = work + "/provider";
+        string source = work + "/curl.tar.xz";
+        try Command.VerifyDigest(source, "fc2186817a3966cc99567da5d7284bcd5ed0538d654a634f666ebeeeebe4b174", token);
+        try Command.Execute("/usr/bin/cmake", ["-E", "tar", "xf", source], work, 30000, token);
+
+        // Reuse the manifests admitted during replay compilation.
+        var config = try BuildArguments.Read(["config", replay + "/replay.conf"], token);
+        if (config.Count != 18 || config.At(0) != "mcp-build" || config.At(2) != sdk)
+            return Result<int,string>.Failure("expected a replay for the selected SDK");
+
+        var inputs = try BuildArguments.Parse(config, token);
+        try SdkAdmission.Verify(inputs, token);
+        try Provider.Verify(inputs.provider, inputs.providerDirectory, inputs.providerDigest, token);
+
+        string manifest = try ReplayDependencies.Stage(inputs.sdk, inputs.provider,
+            inputs.providerDirectory + "/native.json",
+            config.At(16), config.At(17), output, token);
+        var bytes = try File.ReadBytes(manifest, 65536, token);
+        var model = try ApplicationDependenciesJsonCodec.DecodeOwned(bytes,
+            new JsonReadLimits { inputBytes = 65536 }, true, token);
+
+        string modules = language + "/modules";
+        string include = "-I" + sdk + "/include";
+        try Command.Execute("/usr/bin/c++", ["-std=c++20", "-O2", "-ffunction-sections", "-fdata-sections",
+            include, "-c", modules + "/platform/native-binding/Platform.cpp", "-o", "platform.o"],
+            output, 60000, token);
+
+        // Export only the three platform calls required by the launcher contract.
+        var operations = List<string>.Empty();
+        operations.Add("environment_value");
+        operations.Add("current_executable");
+        operations.Add("write_stdout");
+
+        try Command.Execute("/usr/bin/ld", ["-r", "--gc-sections",
+            "-u", "pipelang_dependency_v1_environment_value",
+            "-u", "pipelang_dependency_signature_v1_environment_value",
+            "-u", "pipelang_dependency_v1_current_executable",
+            "-u", "pipelang_dependency_signature_v1_current_executable",
+            "-u", "pipelang_dependency_v1_write_stdout",
+            "-u", "pipelang_dependency_signature_v1_write_stdout",
+            "platform.o", "-o", "bounded.o"], output, 15000, token);
+        model.archives.Add(try Archive(output, "bounded", operations, token));
+
+        try Command.Execute("/usr/bin/c++", ["-std=c++20", "-O2", include,
+            "-I" + replay + "/openssl/install/include", "-c",
+            modules + "/crypto-stream/native-binding/DigestComparison.cpp", "-o", "comparison.o"],
+            output, 30000, token);
+        var comparison = List<string>.Empty();
+        comparison.Add("digest_equal_256");
+        model.archives.Add(try Archive(output, "comparison", comparison, token));
+
+        // The digest comparison binding always needs libcrypto, including with Rustls transport.
+        if (inputs.provider == "Rustls") {
+            string crypto = replay + "/openssl/install/lib/libcrypto.a";
+            string digest = try Command.Digest(crypto, token);
+            try Command.Execute("/usr/bin/install", ["-m", "0644", "--", crypto, "libcrypto.a"], output, 15000, token);
+            try Command.VerifyDigest(output + "/libcrypto.a", digest, token);
+            model.archives.Add(ApplicationArchive("libcrypto.a", digest, List<string>.Empty()));
+        }
+
+        var encoded = try ApplicationDependenciesJsonCodec.EncodeOwned(model, 65536, false, token);
+        try File.WriteBytesAtomic(output + "/application.json", encoded, 65536, token);
+        return Result<int,string>.Success(0);
+    }
+
+    private static Result<ApplicationArchive,string> Archive(string directory,
+        string name,
+        List<string> operations,
+        CancellationToken token) {
+        string archive = name + ".a";
+        try Command.Execute("/usr/bin/ar", ["rcs", archive, name + ".o"], directory, 15000, token);
+        string digest = try Command.Digest(directory + "/" + archive, token);
+        return Result<ApplicationArchive,string>.Success(ApplicationArchive(archive, digest, operations));
+    }
+}

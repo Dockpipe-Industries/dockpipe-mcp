@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Build;
+
+import PipeLang.Json;
+
+/// <summary>Standalone crypto binding and its verified provider archives.</summary>
+public json(identity) Record CryptoDependencies {
+    public string abi;
+    public string target;
+    public List<ApplicationArchive> archives;
+}

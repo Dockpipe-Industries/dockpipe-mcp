@@ -30,7 +30,8 @@ public Class ReplayBuild {
         string replayReferences = work + "/replay-references.json";
         try ExtendReferences(references, replayReferences, inputs.sdkDigest, cryptoLibrary, cryptoPin, token);
 
-        string dependencies = try ReplayDependencies.Stage(inputs.providerDirectory + "/native.json",
+        string dependencies = try ReplayDependencies.Stage(inputs.sdk, inputs.provider,
+            inputs.providerDirectory + "/native.json",
             cryptoDependencies, values.At(17), work + "/provider", token);
         string pin = try Command.Digest(dependencies, token);
 

@@ -1,14 +1,23 @@
 // SPDX-License-Identifier: Apache-2.0
 module PipeServe.Build;
 
-// The MCP entry owns replay commands. Other commands dispatch to the shared
-// client and provider tooling from the pinned PipeServe source.
+/// <summary>Dispatches MCP qualification and delegates provider operations to PipeServe.</summary>
 public Class McpReplayEntry {
-    public static Result<int,string> Run(Array<string> arguments, CancellationToken token) {
+    /// <summary>Validates the requested operation before dispatch.</summary>
+    /// <param name="arguments">Command arguments or a replay configuration path.</param>
+    /// <param name="token">Cancels build and qualification operations.</param>
+    /// <returns>Zero on success, cancellation or a validation or execution error.</returns>
+    public static Result<int,string> Run(Array<string> arguments,
+        CancellationToken token) {
         var values = try BuildArguments.Read(arguments, token);
         if (values.Count == 0)
             return Result<int,string>.Failure("expected a replay build or qualification command");
         string operation = values.At(0);
+        if (operation == "mcp-prepare")
+            return ReplayPreparation.Run(values, token);
+
+        if (operation == "mcp-inputs")
+            return ApplicationInputs.Run(values, token);
         if (operation == "mcp")
             return McpQualification.Run(values, token);
         if (operation != "mcp-build")

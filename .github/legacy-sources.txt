@@ -31,7 +31,6 @@
 100644 blob 58478d47c56965f8a94ee3009b8ebd59400195bd	tooling/bootstrap-dockpipe.cmake
 100644 blob 6eaa8a5614efa0dba2874716700f5d6a07c01cb1	workflows/acceptance/assets/scripts/native-replay.sh
 100644 blob 41f75968262be01db504152bc5f51efb0cacd98b	workflows/acceptance/bootstrap/assets/scripts/build.sh
-100644 blob 2e2d630135b301c960b1e0f76f2213edae7c52f7	workflows/acceptance/replay-build/assets/scripts/build.sh
 100644 blob 296587f60e8bf849410f095af60bed9fdad62f82	workflows/build/assets/scripts/dispatch.cmake
 100644 blob 0cc9ad25c0a90a00d892566584785248dd5a9a93	workflows/ci/dependencies/assets/scripts/install.sh
 100644 blob fdcfb1d4d143760b268b083d356259701b88fde2	workflows/ci/dependencies/assets/scripts/restore-sdk.sh

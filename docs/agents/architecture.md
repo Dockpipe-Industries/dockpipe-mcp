@@ -47,12 +47,13 @@ scanner belongs to the compatibility path only. Keep open JSON documents
 alive through response encoding. Never retry a failed submission through
 another client. A lost reply can follow a committed operation.
 
-The native host always runs the PipeLang application. It has no C++
+The package-managed host runs the PipeLang application without a C++
 dispatch fallback. The launcher and independent REST and route contract
-tests remain native. The default compatibility build selects
-`TransitionHost.cpp` separately while the PipeServe client and WorkflowApi
-packages await distribution. Qualify both providers with the published
-inputs in direct and installed workflows before changing that default.
+tests remain native. The Linux x64 and ARM64 workflows restore one production
+lock with their respective installed SDKs. PipeLang binds the package
+publisher's SDK, project and lock to a verified host SDK. The adapter
+cannot repair or override that binding. A failed restore stops the build.
+Both providers must pass direct and installed qualification on both hosts.
 
 ### REST v1 consumer inventory
 

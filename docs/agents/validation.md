@@ -31,12 +31,11 @@ runs 1,024 requests against a single listener. Use the SDK revision selected in
 `tooling/native-source.lock` and its matching link SDK for request buffer
 reclamation across async suspension points (PipeLang #188).
 
-The Linux x64 native candidate uses the same workflows. Set
-`DOCKPIPE_MCP_BUILD_NATIVE_HOST=ON` for the build and choose the following
-installed inputs.
+The Linux x64 and ARM64 builds select the native PipeLang application by default.
+Choose the following installed inputs.
 
 - Set `PIPESERVE_PREFIX` to the installed PipeServe prefix. Supply the
-  application references and native dependencies described under
+  locked project and native dependencies described under
   [Dispatcher-free application](#dispatcher-free-application).
 - Set `PIPELANG_LINK_SDK` to the installed directory containing
   `link-sdk.json` and `PIPELANG_LINK_SDK_SHA256` to the manifest's SHA-256.
@@ -54,19 +53,22 @@ The native distribution and workflow package keep the launcher and
 against a single listener for the repeated wire passes.
 
 Build the compiled replay through `workflows/acceptance/replay-build/config.yml`.
+Set `REPLAY_ROOT` to a fresh absolute directory outside the checkout and
+`MCP_PROVIDER` to `OpenSSL` or `Rustls`. Both lanes use the OpenSSL digest
+comparison binding. Rustls supplies its own copy of the crypto provider.
 CI verifies the PipeLang and PipeServe revisions in
 `tooling/native-source.lock`. Replay consumes the same verified release
-SDK and installed PipeServe client as the host build. The Linux x64 job
+SDK and installed PipeServe client as the host build. Each Linux job
 checks out PipeLang for link staging, TLS and crypto provider tooling.
 PipeServe supplies the native build driver and source descriptors.
 MCP supplies the scenario projects and their compiler budget profile.
-The PipeServe pin selects the [merged streaming client](https://github.com/Dockpipe-Industries/pipeserve/commit/35f44e37d0d5aad2be07e18ff30cd08d99614633).
+The PipeServe pin selects [native Linux provider support](https://github.com/Dockpipe-Industries/pipeserve/pull/39).
 Use the same `DOCKPIPE_RUNTIME` revision for the runtime, the
 `src/lib/sdk/workflowapi/pipelang` client and its REST fixtures. The current
 revision is the [WorkflowApi candidate](https://github.com/Dockpipe-Industries/dockpipe/pull/502).
 Repeat qualification at its landing commit before promotion.
 
-The build emits `DOCKPIPE_MCP_REPLAY_BUNDLE` and
+The CI step emits `DOCKPIPE_MCP_REPLAY_BUNDLE` and
 `DOCKPIPE_MCP_REPLAY_MANIFEST_SHA256` into the CI environment.
 
 For local replay, set those two inputs to an explicitly selected bundle and its
@@ -105,7 +107,7 @@ at exactly 16 MiB, and an input one byte beyond that bound. These failures
 must occur before installation. Retain the installed package digest check
 on the consumer side.
 
-Hosted Linux x64 acceptance builds the runtime revision in
+Hosted Linux x64 and ARM64 acceptance builds the runtime revision in
 `tooling/native-source.lock`, extracts the checksum-verified workflow package,
 and runs the MCP-owned replay with Chromium enabled. The replay verifies
 every field of the reviewed descriptors. The shipped workflow package
@@ -258,21 +260,50 @@ malformed replies and transport failures must never trigger a second call.
 
 Run the same check, build, test, package and acceptance workflows in a fresh
 build directory. Keep the explicit native build inputs above for the native
-launcher and contract tests. Set `DOCKPIPE_MCP_BUILD_NATIVE_HOST=ON`.
-The workflow rejects `DOCKPIPE_MCP_APPLICATION=OFF` in this mode.
-Supply two absolute manifest paths and their independently verified SHA-256
-values.
+launcher and contract tests. Leave `DOCKPIPE_MCP_APPLICATION_REFERENCES`
+and its SHA-256 override unset. The workflow rejects injected references
+and disabling the native application.
+
+To select a dependency, use `pipelang package add NAME@VERSION --bind-host`
+in a private copy of the manifest and lock with a `src` directory. Review
+the resulting graph against the signed production catalog. Keep the
+publisher SDK identity of the seven releases intact. Do not re-author
+package descriptors, file hashes or host identities by hand.
+
+On each architecture, verify the pinned release and installed manifest
+first. In a fresh copy of the reviewed project and lock run
+`pipelang package bind-host`. Check that both inputs are unchanged and
+copy the generated `pipelang.host.json` to `native-host/hosts/linux-x64.json`
+or `native-host/hosts/linux-arm64.json` as appropriate. The SDK records the
+host, publisher SDK, project and lock digests. Review and commit these files
+together. Leave local registry trust and rollback state outside the checkout.
+
+The build copies the manifest, lock and host binding into `$DOCKPIPE_MCP_BUILD_DIR/managed`,
+runs `pipelang package install` and hashes the generated
+`.pipelang/references.json` for the native build. It never updates the lock.
+A missing lock stops the build.
+
+Leave `DOCKPIPE_MCP_PACKAGE_ORIGIN` unset for public HTTPS. For a mounted
+copy of the locked origin, use its absolute directory. Start with an empty
+cache, repeat in a fresh build directory with the same cache, then disconnect
+the origin and set `DOCKPIPE_MCP_PACKAGE_ORIGIN=offline`. Compare executables
+and verify that an empty offline cache fails. Repeat for OpenSSL and Rustls.
+
+Use the matching provider manifests, Rust target and archive checksums.
+Run the direct and installed suites with both TLS providers,
+including the browser PNG and mTLS checks. Reject mixed-target manifests
+and altered host bindings. Emulated runs are supplementary evidence.
+
+Supply an absolute native manifest path and its independently verified digest.
 
 | Variable | Input |
 | --- | --- |
-| `DOCKPIPE_MCP_APPLICATION_REFERENCES` | PipeLang source-library references including installed PipeServe.Host, both PipeServe client packages, DockPipe.WorkflowApi, PipeLang.Encoding, standalone crypto, digest comparison and the SDK libraries. |
-| `DOCKPIPE_MCP_APPLICATION_REFERENCES_SHA256` | Digest of those exact relocated references. |
 | `DOCKPIPE_MCP_APPLICATION_DEPENDENCIES` | Native dependency manifest for the TLS provider, platform environment, executable path, standard output and cryptographic operations. |
 | `DOCKPIPE_MCP_APPLICATION_DEPENDENCIES_SHA256` | Digest of that manifest. |
 
 The application requires matching compiler and link SDKs with async TCP,
-UTF-8 ordinal comparison and JSON value input support. The published
-SDK at PipeLang revision `897107e70cc989539db9467b59b09bbaae5a8f0b`
+UTF-8 ordinal comparison and JSON value input support. The SDK pinned in
+`tooling/native-source.lock`
 supplies these features. Use locked packages with verified publisher
 identities and prove cold, warm and offline consumption.
 Never put a temporary registry key into a release.

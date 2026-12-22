@@ -1,46 +1,91 @@
 // SPDX-License-Identifier: Apache-2.0
 module PipeServe.Build;
 
+import PipeLang.Json;
+
+/// <summary>Stages checked native dependencies for the installed replay SDK.</summary>
 public Class ReplayDependencies {
-    public static Result<string,string> Stage(string tls, string crypto, string cryptoPin, string directory,
-                                              CancellationToken token) {
+    /// <summary>Read the target from the admitted SDK toolchain.</summary>
+    /// <param name="sdk">Verified installation prefix.</param>
+    /// <param name="token">Cancels the bounded metadata read.</param>
+    /// <returns>The Linux target, cancellation or an unsupported SDK error.</returns>
+    public static Result<string,string> Target(string sdk,
+        CancellationToken token) {
+        string selectTarget = "select(.protocol == \"pipelang.native-toolchain.v1\" and .system == \"Linux\") "
+            + "| .architecture";
+        string output = try Command.Run("/usr/bin/jq",
+            ["-er", selectTarget, "--", sdk + "/share/pipelang-model/native-toolchain.json"], "/", 3000, token);
+        string machine = try Command.Line(output);
+
+        if (machine == "x86_64")
+            return Result<string,string>.Success("linux-x64");
+
+        if (machine == "aarch64")
+            return Result<string,string>.Success("linux-arm64");
+
+        return Result<string,string>.Failure("Unsupported SDK architecture: " + machine);
+    }
+
+    /// <summary>Merge provider inventories after checking their target and archive identities.</summary>
+    /// <param name="sdk">Verified installation prefix.</param>
+    /// <param name="provider">Admitted transport provider.</param>
+    /// <param name="tls">Admitted TLS dependency manifest.</param>
+    /// <param name="crypto">Installed crypto manifest.</param>
+    /// <param name="cryptoPin">Expected crypto manifest digest.</param>
+    /// <param name="directory">New private staging directory.</param>
+    /// <param name="token">Cancels validation and staging.</param>
+    /// <returns>The staged manifest path, cancellation or a verification or I/O error.</returns>
+    public static Result<string,string> Stage(string sdk,
+        string provider,
+        string tls,
+        string crypto,
+        string cryptoPin,
+        string directory,
+        CancellationToken token) {
+        string target = try Target(sdk, token);
         try Command.VerifyDigest(crypto, cryptoPin, token);
-        string merge = "if all(.[]; .abi == \"pipelang.native-dependency.v1\" and .target == \"linux-x64\") "
-            + "then .[0] + {archives: (.[0].archives + .[1].archives), "
-            + "nonblocking_operations: ([.[] | .nonblocking_operations // []] | add | unique)} "
-            + "| if ([.archives[].path] | length == (unique | length)) then . else error(\"duplicate archive path\") end "
-            + "else error(\"incompatible replay provider manifests\") end";
-        string merged = try Command.Run("/usr/bin/jq", ["-es", merge, "--", tls, crypto], "/", 3000, token);
+        var tlsBytes = try File.ReadBytes(tls, 65536, token);
+        var cryptoBytes = try File.ReadBytes(crypto, 65536, token);
+        var limits = new JsonReadLimits { inputBytes = 65536 };
+        var merged = try ApplicationDependenciesJsonCodec.DecodeOwned(tlsBytes, limits, true, token);
+        var standalone = try CryptoDependenciesJsonCodec.DecodeOwned(cryptoBytes, limits, true, token);
+        if (merged.abi != "pipelang.native-dependency.v1" || standalone.abi != merged.abi
+            || merged.target != target || standalone.target != target)
+            return Result<string,string>.Failure("incompatible replay provider manifests");
 
         try Command.Execute("/usr/bin/mkdir", ["--", directory], "/", 3000, token);
-        try StageArchives(tls, directory, token);
-        try StageArchives(crypto, directory, token);
+        try StageArchives(tls, merged.archives, directory, token);
+        try StageArchives(crypto, standalone.archives, directory, token);
+        foreach (ApplicationArchive archive in standalone.archives) {
+            // Rustls already includes the Rust provider. Keep only the stream binding in this lane.
+            if (provider != "Rustls" || archive.path != "libpipelang_crypto_standalone_provider.a")
+                merged.archives.Add(archive);
+        }
 
         string descriptor = directory + "/native.json";
-        try File.WriteBytesAtomic(descriptor, ByteBuffer.FromUtf8(merged), 65536, token);
+        var encoded = try ApplicationDependenciesJsonCodec.EncodeOwned(merged, 65536, false, token);
+        try File.WriteBytesAtomic(descriptor, encoded, 65536, token);
         return Result<string,string>.Success(descriptor);
     }
 
-    private static Result<void,string> StageArchives(string descriptor, string directory, CancellationToken token) {
-        string fileList = ".archives[] | if (.path | test(\"^[a-zA-Z0-9_.-]+[.]a$\")) "
-            + "and (.sha256 | test(\"^[a-f0-9]{64}$\")) then [.sha256,.path] | join(\" \") else error(\"invalid archive entry\") end";
-        string output = try Command.Run("/usr/bin/jq", ["-er", fileList, "--", descriptor], "/", 3000, token);
+    private static Result<void,string> StageArchives(string descriptor,
+        List<ApplicationArchive> archives,
+        string directory,
+        CancellationToken token) {
         string parentLine = try Command.Run("/usr/bin/dirname", ["--", descriptor], "/", 3000, token);
         string parent = try Command.Line(parentLine);
-        var list = ByteBuffer.FromUtf8(output);
-        var newline = ByteBuffer.FromUtf8("\n");
-        int start = 0;
-        while (start < list.Length) {
-            int end = list.IndexOf(newline, start);
-            if (end <= start + 65)
-                return Result<void,string>.Failure("invalid native archive inventory");
-            string pin = list.Slice(start, 64).DecodeUtf8();
-            string name = list.Slice(start + 65, end - start - 65).DecodeUtf8();
+        if (archives.Count == 0)
+            return Result<void,string>.Failure("empty native archive inventory");
+
+        foreach (ApplicationArchive archive in archives) {
+            string name = archive.path;
+            try Command.Execute("/usr/bin/expr", ["--", name, ":", "[a-zA-Z0-9_.-][a-zA-Z0-9_.-]*[.]a$"],
+                "/", 3000, token);
             string staged = directory + "/" + name;
+            try Command.Execute("/usr/bin/test", ["!", "-e", staged], "/", 3000, token);
             try Command.Execute("/usr/bin/install", ["-m", "0644", "--", parent + "/" + name, staged],
                 "/", 10000, token);
-            try Command.VerifyDigest(staged, pin, token);
-            start = end + 1;
+            try Command.VerifyDigest(staged, archive.sha256, token);
         }
         return Result<void,string>.Success();
     }

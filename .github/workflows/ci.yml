@@ -101,6 +101,9 @@ jobs:
       fail-fast: false
       matrix:
         runner: [ubuntu-24.04, ubuntu-24.04-arm]
+        provider: [OpenSSL, Rustls]
+    env:
+      MCP_PROVIDER: ${{ matrix.provider }}
     timeout-minutes: 85
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -125,21 +128,18 @@ jobs:
           path: .ci-pipeserve
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        if: matrix.runner == 'ubuntu-24.04'
         with:
           repository: Dockpipe-Industries/pipelang
           ref: ${{ steps.pins.outputs.pipelang }}
           path: .ci-pipelang
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        if: matrix.runner == 'ubuntu-24.04'
         with:
           repository: Dockpipe-Industries/dockpipe
           ref: ${{ steps.pins.outputs.dockpipe_runtime }}
           path: .ci-dockpipe
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
-        if: matrix.runner == 'ubuntu-24.04'
         with:
           go-version: '1.26.11'
           cache-dependency-path: .ci-dockpipe/go.sum
@@ -151,8 +151,21 @@ jobs:
           sudo systemctl start "user@$(id -u).service"
           echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
           echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus" >> "$GITHUB_ENV"
+      - name: Install verified Chromium browser for ARM64
+        if: matrix.runner == 'ubuntu-24.04-arm'
+        run: |
+          sudo apt-get install --yes --no-install-recommends unzip fonts-liberation libasound2t64 \
+            libatk-bridge2.0-0t64 libatk1.0-0t64 libatspi2.0-0t64 libcups2t64 libdrm2 libgbm1 \
+            libgtk-3-0t64 libnss3 libxcomposite1 libxdamage1 libxfixes3 libxkbcommon0 libxrandr2
+          cd "$RUNNER_TEMP"
+          curl --proto =https --proto-redir =https --fail --show-error --silent --location --retry 3 \
+            https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.112/linux-arm64/chrome-linux-arm64.zip \
+            --output chrome.zip
+          echo 'e843c235a8544e90d5db31d8113d49b3cffc40e57e3701280791a455c2994b5d  chrome.zip' | sha256sum --check --strict
+          unzip -q chrome.zip
+          sudo mkdir -p /opt/google
+          sudo mv -T chrome-linux-arm64 /opt/google/chrome
       - name: Prepare the compiled replay toolchain and Chromium isolation
-        if: matrix.runner == 'ubuntu-24.04'
         run: |
           sudo apt-get install --yes --no-install-recommends bubblewrap jq lld llvm socat unzip
           test -x /opt/google/chrome/chrome
@@ -176,7 +189,18 @@ jobs:
           }
           POLICY
             sudo apparmor_parser -r "$RUNNER_TEMP/dockpipe-browser.apparmor"
-            sudo apparmor_parser -r /etc/apparmor.d/chrome
+            if test -f /etc/apparmor.d/chrome; then
+              sudo apparmor_parser -r /etc/apparmor.d/chrome
+            else
+              sudo apparmor_parser -r <<'POLICY'
+          abi <abi/4.0>,
+          include <tunables/global>
+
+          profile chrome /opt/google/chrome/chrome flags=(unconfined) {
+            userns,
+          }
+          POLICY
+            fi
             browser_isolation
           fi
           echo 'DOCKPIPE_MCP_TEST_CHROMIUM=/opt/google/chrome/chrome' >> "$GITHUB_ENV"
@@ -184,27 +208,52 @@ jobs:
         run: cmake -DOUTPUT_DIRECTORY="$RUNNER_TEMP/dockpipe" -P tooling/bootstrap-dockpipe.cmake
       - name: Build the locked native dependencies
         run: '"$DOCKPIPE_BIN" --workflow-file workflows/ci/dependencies/config.yml'
-      - name: Build, test, and package through DockPipe
+      - name: Build the MCP replay and shared native inputs
+        timeout-minutes: 50
         run: |
-          "$DOCKPIPE_BIN" --workflow-file workflows/build/config.yml
+          export REPLAY_ROOT="$RUNNER_TEMP/mcp-replay"
+          "$DOCKPIPE_BIN" --workflow-file workflows/acceptance/replay-build/config.yml
+          bundle="$REPLAY_ROOT/bundle"
+          {
+            echo "DOCKPIPE_MCP_REPLAY_BUNDLE=$bundle"
+            echo "DOCKPIPE_MCP_REPLAY_MANIFEST_SHA256=$(sha256sum < "$bundle/manifest.sha256" | cut -d' ' -f1)"
+          } >> "$GITHUB_ENV"
+      - name: Prepare the Linux application bindings
+        run: |
+          "$DOCKPIPE_BIN" --workflow-file workflows/ci/application/config.yml
+          replay=$(dirname "$DOCKPIPE_MCP_REPLAY_BUNDLE")
+          native="$RUNNER_TEMP/mcp-inputs/provider/application.json"
+          archive="$RUNNER_TEMP/mcp-inputs/curl/lib/libcurl.a"
+          {
+            echo "PIPELANG_LINK_SDK=$replay/link"
+            echo "PIPELANG_LINK_SDK_SHA256=$(cat "$replay/link/link-sdk.sha256")"
+            echo "PIPELANG_LLC=/usr/bin/llc"
+            echo "PIPELANG_LINKER=/usr/bin/ld.lld"
+            echo "OPENSSL_ROOT_DIR=$replay/openssl/install"
+            echo "CMAKE_PREFIX_PATH=$replay/openssl/install"
+            echo "DOCKPIPE_MCP_APPLICATION_DEPENDENCIES=$native"
+            echo "DOCKPIPE_MCP_APPLICATION_DEPENDENCIES_SHA256=$(sha256sum < "$native" | cut -d' ' -f1)"
+            echo "MCP_CURL_ARCHIVE=$archive"
+            echo "MCP_CURL_ARCHIVE_SHA256=$(sha256sum < "$archive" | cut -d' ' -f1)"
+          } >> "$GITHUB_ENV"
+      - name: Build the locked PipeLang application
+        run: '"$DOCKPIPE_BIN" --workflow-file workflows/build/config.yml'
+      - name: Verify relocated warm and disconnected installs
+        run: '"$DOCKPIPE_BIN" --workflow-file workflows/ci/restore/config.yml'
+      - name: Test and package through DockPipe
+        run: |
           "$DOCKPIPE_BIN" --workflow-file workflows/test/config.yml
           "$DOCKPIPE_BIN" --workflow-file workflows/package/config.yml
       - name: Build the pinned REST-only DockPipe backend
-        if: matrix.runner == 'ubuntu-24.04'
         timeout-minutes: 15
         run: '"$DOCKPIPE_BIN" --workflow-file workflows/acceptance/bootstrap/config.yml'
-      - name: Build the MCP-owned native replay
-        if: matrix.runner == 'ubuntu-24.04'
-        timeout-minutes: 50
-        run: '"$DOCKPIPE_BIN" --workflow-file workflows/acceptance/replay-build/config.yml'
       - name: Verify the compiled MCP acceptance replay
-        if: matrix.runner == 'ubuntu-24.04'
         timeout-minutes: 23
         run: '"$DOCKPIPE_BIN" --workflow-file workflows/acceptance/config.yml'
       - name: Upload the standalone archive and checksum
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: dockpipe-mcp-${{ runner.os }}-${{ runner.arch }}
+          name: dockpipe-mcp-${{ runner.os }}-${{ runner.arch }}-${{ matrix.provider }}
           path: |
             ${{ env.DOCKPIPE_MCP_BUILD_DIR }}/package/dockpipe-mcp-*.tar.gz
             ${{ env.DOCKPIPE_MCP_BUILD_DIR }}/package/dockpipe-mcp-*.tar.gz.sha256

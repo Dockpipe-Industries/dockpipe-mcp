@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Build;
+
+import PipeLang.Json;
+
+/// <summary>Native link inputs for a Linux application using the qualified TLS provider.</summary>
+public json(identity) Record ApplicationDependencies {
+    public string abi;
+    public string target;
+    public List<string> nonblocking_operations;
+    public List<ApplicationArchive> archives;
+}

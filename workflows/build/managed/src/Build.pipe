@@ -1,0 +1,96 @@
+// Copyright DockPipe contributors. SPDX-License-Identifier: Apache-2.0
+module Dockpipe.Mcp.Build;
+
+import PipeLang.Processes;
+
+/// <summary>Restores the locked application before the native launcher and contract tests are built.</summary>
+public Class Build {
+    /// <summary>Uses only references produced by the selected SDK for this build.</summary>
+    /// <param name="args">Build locations, restore policy, Linux target and installed artifact identities.</param>
+    /// <param name="token">Cancels restore, verification or the native build.</param>
+    /// <returns>Zero on success, cancellation or the first failed build operation.</returns>
+    public static Result<int,string> Run(Array<string> args,
+        CancellationToken token) {
+        if (args.Length != 19 || args.At(4) != "ON" || args.At(18) != "ON")
+            return Result<int,string>.Failure("The default build requires the PipeLang application");
+
+        if (args.At(5) != "" || args.At(6) != "")
+            return Result<int,string>.Failure("Manual application references cannot replace the package lock");
+
+        string repository = args.At(0);
+        string directory = args.At(1);
+        string sdk = args.At(2);
+        string origin = args.At(3);
+        if (!string.StartsWith(repository, "/") || !string.StartsWith(directory, "/") || !string.StartsWith(sdk, "/"))
+            return Result<int,string>.Failure("Repository, build and SDK paths must be absolute");
+
+        string target = args.At(7);
+        if (target != "linux-x64" && target != "linux-arm64")
+            return Result<int,string>.Failure("Unsupported Linux application target");
+
+        var inputs = NativeInputs(repository, directory, sdk, args.At(8), target,
+            args.At(9), args.At(10), args.At(11), args.At(12), args.At(13),
+            args.At(14), args.At(15), args.At(16), args.At(17));
+
+        string project = directory + "/managed";
+        string created = try RunTool("/usr/bin/mkdir", ["-p", "--", project + "/src"], repository, 5000, token);
+        try Stage(repository, project, "pipelang.json", "pipelang.json", token);
+        try Stage(repository, project, "pipelang.lock.json", "pipelang.lock.json", token);
+        try Stage(repository, project, "hosts/" + target + ".json", "pipelang.host.json", token);
+
+        Array<string> restore = ["package", "install", "--offline"];
+        if (origin == "public-https") {
+            restore = ["package", "install"];
+        } else if (string.StartsWith(origin, "/")) {
+            restore = ["package", "install", "--origin", origin];
+        } else if (origin != "offline") {
+            return Result<int,string>.Failure("Select public-https, offline or an absolute package origin");
+        }
+
+        string restored = try RunTool(sdk + "/bin/pipelang", restore, project, 300000, token);
+
+        string references = project + "/.pipelang/references.json";
+        string checksum = try RunTool("/usr/bin/sha256sum", ["--zero", "--", references], project, 5000, token);
+        string digest = string.Utf8Slice(checksum, 0, 64);
+
+        try NativeApplication.Compile(inputs, references, digest, token);
+        return Result<int,string>.Success(0);
+    }
+
+    private static Result<void,string> Stage(string repository,
+        string project,
+        string source,
+        string name,
+        CancellationToken token) {
+        string path = repository + "/native-host/" + source;
+
+        var input = File.ReadBytes(path, 65536, token);
+        if (input.IsFailure)
+            return Result<void,string>.Failure("Cannot read locked application input " + path + " " + input.Error);
+
+        var content = try input;
+        return File.WriteBytesAtomic(project + "/" + name, content, 65536, token);
+    }
+
+    /// <summary>Run a bounded build tool with independent output and error limits.</summary>
+    /// <param name="tool">Absolute executable path.</param>
+    /// <param name="args">Arguments passed without shell interpretation.</param>
+    /// <param name="directory">Working directory for the tool.</param>
+    /// <param name="timeout">Execution deadline in milliseconds.</param>
+    /// <param name="token">Cancels the child and requests cleanup.</param>
+    /// <returns>Standard output on success, cancellation or tool diagnostics.</returns>
+    public static Result<string,string> RunTool(string tool,
+        Array<string> args,
+        string directory,
+        int timeout,
+        CancellationToken token) {
+        var result = Process.Run(tool, args, directory, timeout, 262144, 262144, token);
+        if (result.outcome == ProcessOutcome.Cancelled && result.cleanupError == 0)
+            return Result<string,string>.Cancelled("MCP build cancelled");
+
+        if (result.outcome != ProcessOutcome.Exited || result.exitCode != 0 || result.cleanupError != 0)
+            return Result<string,string>.Failure(tool + " failed " + result.stderr.DecodeUtf8() + result.stdout.DecodeUtf8());
+
+        return Result<string,string>.Success(result.stdout.DecodeUtf8());
+    }
+}

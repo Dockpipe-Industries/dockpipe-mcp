@@ -1,0 +1,60 @@
+name: dockpipe-mcp-restore-proof
+description: Verify warm and offline consumption of the same locked graph from a relocated project.
+docker_preflight: false
+steps:
+  - id: check-cold-restore
+    kind: host
+    cwd: repo
+    cmd: >-
+      grep -Ex 'downloads=[1-9][0-9]*'
+      "${DOCKPIPE_MCP_BUILD_DIR:?}/managed/.pipelang/install.receipt"
+  - id: prepare-relocated-project
+    kind: host
+    cwd: repo
+    cmd: mkdir -m 0700 -- "$DOCKPIPE_MCP_BUILD_DIR/relocated"
+  - id: prepare-source-directory
+    kind: host
+    cwd: repo
+    cmd: mkdir -- "$DOCKPIPE_MCP_BUILD_DIR/relocated/src"
+  - id: copy-reviewed-inputs
+    kind: host
+    cwd: repo
+    cmd: >-
+      cp native-host/pipelang.json native-host/pipelang.lock.json
+      "$DOCKPIPE_MCP_BUILD_DIR/managed/pipelang.host.json" "$DOCKPIPE_MCP_BUILD_DIR/relocated/"
+  - id: warm-install
+    kind: host
+    cwd: repo
+    cmd: >-
+      env -C "$DOCKPIPE_MCP_BUILD_DIR/relocated"
+      "${PIPELANG_SDK_PREFIX:?}/bin/pipelang" package install
+  - id: verify-warm-receipt
+    kind: host
+    cwd: repo
+    cmd: printf 'downloads=0\nbytes=0\n' | cmp - "$DOCKPIPE_MCP_BUILD_DIR/relocated/.pipelang/install.receipt"
+  - id: compare-warm-references
+    kind: host
+    cwd: repo
+    cmd: >-
+      cmp "$DOCKPIPE_MCP_BUILD_DIR/managed/.pipelang/references.json"
+      "$DOCKPIPE_MCP_BUILD_DIR/relocated/.pipelang/references.json"
+  - id: disconnect-and-install
+    kind: host
+    cwd: repo
+    cmd: >-
+      /usr/bin/bwrap --unshare-user --unshare-pid --unshare-net --die-with-parent --cap-drop ALL
+      --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp
+      --bind "$HOME/.cache/pipelang" "$HOME/.cache/pipelang"
+      --bind "$DOCKPIPE_MCP_BUILD_DIR/relocated" "$DOCKPIPE_MCP_BUILD_DIR/relocated"
+      --chdir "$DOCKPIPE_MCP_BUILD_DIR/relocated" --
+      "$PIPELANG_SDK_PREFIX/bin/pipelang" package install --offline
+  - id: verify-offline-receipt
+    kind: host
+    cwd: repo
+    cmd: printf 'downloads=0\nbytes=0\n' | cmp - "$DOCKPIPE_MCP_BUILD_DIR/relocated/.pipelang/install.receipt"
+  - id: compare-offline-references
+    kind: host
+    cwd: repo
+    cmd: >-
+      cmp "$DOCKPIPE_MCP_BUILD_DIR/managed/.pipelang/references.json"
+      "$DOCKPIPE_MCP_BUILD_DIR/relocated/.pipelang/references.json"
