@@ -5,7 +5,7 @@ import PipeLang.Json;
 
 /// <summary>Extends the replay's verified Linux provider with the application bindings.</summary>
 public Class ApplicationInputs {
-    /// <summary>Checks the REST test library and stages native archives in a private workflow directory.</summary>
+    /// <summary>Stages verified native archives in a private workflow directory.</summary>
     /// <param name="values">Operation, pinned language source, installed SDK, replay directory and output.</param>
     /// <param name="token">Cancels verification, compilation and writing.</param>
     /// <returns>Zero after writing the dependency manifest, cancellation or a build failure.</returns>
@@ -19,9 +19,6 @@ public Class ApplicationInputs {
         string replay = try BuildArguments.Absolute(values.At(3), token);
         string work = try BuildArguments.Absolute(values.At(4), token);
         string output = work + "/provider";
-        string source = work + "/curl.tar.xz";
-        try Command.VerifyDigest(source, "fc2186817a3966cc99567da5d7284bcd5ed0538d654a634f666ebeeeebe4b174", token);
-        try Command.Execute("/usr/bin/cmake", ["-E", "tar", "xf", source], work, 30000, token);
 
         // Reuse the manifests admitted during replay compilation.
         var config = try BuildArguments.Read(["config", replay + "/replay.conf"], token);

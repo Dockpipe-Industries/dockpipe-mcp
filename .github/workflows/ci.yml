@@ -228,7 +228,6 @@ jobs:
           "$DOCKPIPE_BIN" --workflow-file workflows/ci/application/config.yml
           replay=$(dirname "$DOCKPIPE_MCP_REPLAY_BUNDLE")
           native="$RUNNER_TEMP/mcp-inputs/provider/application.json"
-          archive="$RUNNER_TEMP/mcp-inputs/curl/lib/libcurl.a"
           {
             echo "PIPELANG_LINK_SDK=$replay/link"
             echo "PIPELANG_LINK_SDK_SHA256=$(cat "$replay/link/link-sdk.sha256")"
@@ -238,18 +237,33 @@ jobs:
             echo "CMAKE_PREFIX_PATH=$replay/openssl/install"
             echo "DOCKPIPE_MCP_APPLICATION_DEPENDENCIES=$native"
             echo "DOCKPIPE_MCP_APPLICATION_DEPENDENCIES_SHA256=$(sha256sum < "$native" | cut -d' ' -f1)"
+          } >> "$GITHUB_ENV"
+      - name: Build the locked application through PipeLang without CMake
+        run: |
+          trace="$RUNNER_TEMP/application.exec"
+          strace -f -e trace=execve,execveat -o "$trace" \
+            "$DOCKPIPE_BIN" --workflow-file workflows/build/config.yml
+          grep -Eq '/bin/pipelang".*"build".*"--project-entry", "McpHost[.]pipe"' "$trace"
+          if grep -Eq '"([^"]*/)?(cmake|ctest|cpack)"' "$trace"; then
+            echo "CMake tools must stay outside the MCP application build" >&2
+            exit 1
+          fi
+          test ! -e "$DOCKPIPE_MCP_BUILD_DIR/CMakeCache.txt"
+          "$DOCKPIPE_MCP_BUILD_DIR/native-bin/dockpipe-mcp" --version
+      - name: Verify relocated warm and disconnected installs
+        run: '"$DOCKPIPE_BIN" --workflow-file workflows/ci/restore/config.yml'
+      - name: Prepare the independent REST contract
+        run: |
+          "$DOCKPIPE_BIN" --workflow-file workflows/ci/contracts/config.yml
+          archive="$RUNNER_TEMP/mcp-inputs/curl/lib/libcurl.a"
+          {
             echo "MCP_CURL_ARCHIVE=$archive"
             echo "MCP_CURL_ARCHIVE_SHA256=$(sha256sum < "$archive" | cut -d' ' -f1)"
           } >> "$GITHUB_ENV"
-      - name: Build the locked PipeLang application
-        run: |
-          "$DOCKPIPE_BIN" --workflow-file workflows/build/config.yml
-          grep -Fx 'DOCKPIPE_MCP_BUILD_NATIVE_HOST:BOOL=ON' "$DOCKPIPE_MCP_BUILD_DIR/CMakeCache.txt"
-      - name: Verify relocated warm and disconnected installs
-        run: '"$DOCKPIPE_BIN" --workflow-file workflows/ci/restore/config.yml'
       - name: Test and package through DockPipe
         run: |
           "$DOCKPIPE_BIN" --workflow-file workflows/test/config.yml
+          grep -Fx 'DOCKPIPE_MCP_BUILD_NATIVE_HOST:BOOL=ON' "$DOCKPIPE_MCP_BUILD_DIR/CMakeCache.txt"
           "$DOCKPIPE_BIN" --workflow-file workflows/package/config.yml
       - name: Build the pinned REST-only DockPipe backend
         timeout-minutes: 15

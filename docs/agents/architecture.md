@@ -31,7 +31,13 @@ The PipeLang application checks the bound loopback authority, optional HTTPS
 Origin, exact MCP route and bearer credential in that order. Authentication
 precedes method, media type, protocol and body handling.
 
-The dispatcher-free build composes the following sources in one project.
+The build stages the following sources in a fresh, flat directory for each
+invocation. The managed PipeLang CLI selects the locked packages, verifies
+the native provider and links the application. The SDK generates model
+bindings for the launcher, which forwards cancellation to the application.
+The test workflow selects only the two C++ contract targets from the
+compatibility CMake project. It checks the original application, launcher
+and contract before running tests. Packaging checks them again.
 
 | Source | Responsibility |
 | --- | --- |
