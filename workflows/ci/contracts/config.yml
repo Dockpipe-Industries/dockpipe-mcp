@@ -1,0 +1,40 @@
+name: dockpipe-mcp-contract-inputs
+description: Prepare the pinned static curl library for the independent REST contract.
+docker_preflight: false
+steps:
+  - id: download-rest-library
+    kind: host
+    cwd: repo
+    cmd: >-
+      /usr/bin/curl --proto =https --proto-redir =https --fail --silent --show-error --location
+      --max-time 120 --retry 2 https://curl.se/download/curl-8.24.0.tar.xz
+      --output "$RUNNER_TEMP/mcp-inputs/curl.tar.xz"
+  - id: verify-rest-library
+    kind: host
+    cwd: repo
+    cmd: >-
+      printf '%s  %s\n' fc2186817a3966cc99567da5d7284bcd5ed0538d654a634f666ebeeeebe4b174 curl.tar.xz
+      | env -C "$RUNNER_TEMP/mcp-inputs" sha256sum --check --strict
+  - id: extract-rest-library
+    kind: host
+    cwd: repo
+    cmd: env -C "$RUNNER_TEMP/mcp-inputs" tar -xJf curl.tar.xz
+  - id: configure-rest-library
+    kind: host
+    cwd: repo
+    cmd: >-
+      /usr/bin/cmake -S "$RUNNER_TEMP/mcp-inputs/curl-8.24.0"
+      -B "$RUNNER_TEMP/mcp-inputs/build" -DCMAKE_BUILD_TYPE=Release
+      -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/mcp-inputs/curl"
+      -DBUILD_SHARED_LIBS=OFF -DBUILD_STATIC_LIBS=ON -DBUILD_CURL_EXE=OFF -DBUILD_TESTING=OFF
+      -DCURL_ENABLE_SSL=OFF -DCURL_USE_LIBPSL=OFF -DCURL_USE_LIBSSH2=OFF -DCURL_USE_LIBIDN2=OFF
+      -DCURL_DISABLE_LDAP=ON -DCURL_ZLIB=OFF -DCURL_BROTLI=OFF -DCURL_ZSTD=OFF -DUSE_NGHTTP2=OFF
+      -DCURL_DISABLE_INSTALL=OFF -DCURL_USE_GSSAPI=OFF -DCURL_USE_LIBSSH=OFF
+  - id: build-rest-library
+    kind: host
+    cwd: repo
+    cmd: /usr/bin/cmake --build "$RUNNER_TEMP/mcp-inputs/build" --parallel 2
+  - id: install-rest-library
+    kind: host
+    cwd: repo
+    cmd: /usr/bin/cmake --install "$RUNNER_TEMP/mcp-inputs/build"

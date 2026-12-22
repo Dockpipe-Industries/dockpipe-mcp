@@ -3,15 +3,14 @@
 Select an exact executable with `DOCKPIPE_BIN=/absolute/path/to/dockpipe`.
 For native builds select the installed PipeLang SDK and its manifest SHA-256
 using `PIPELANG_SDK_PREFIX` and `PIPELANG_SDK_MANIFEST_SHA256`. Set
-`PIPESERVE_PREFIX` to the installed, pinned PipeServe package and
 `DOCKPIPE_MCP_BUILD_DIR` to a dedicated absolute build directory outside the
 source tree.
 
 Run the matching DockPipe workflows.
 
 - `workflows/check/config.yml` checks repository wiring and workflow inputs.
-- `workflows/build/config.yml` configures and builds the native host.
-- `workflows/test/config.yml` runs the timed native contract suite.
+- `workflows/build/config.yml` builds the managed PipeLang application and its launcher.
+- `workflows/test/config.yml` builds the independent C++ contracts and runs the timed suite.
 - `workflows/package/config.yml` stages and packages the built host.
 
 Record the exact source revision, dependency identities, platform, and tests.
@@ -31,22 +30,26 @@ runs 1,024 requests against a single listener. Use the SDK revision selected in
 `tooling/native-source.lock` and its matching link SDK for request buffer
 reclamation across async suspension points (PipeLang #188).
 
-The Linux x64 and ARM64 builds select the native PipeLang application by default.
-The build workflow restores packages before invoking CMake. It supplies the
-generated references, their digest and the installed inputs listed below.
-CMake consumes those inputs and builds the launcher, application and tests.
-A fresh configure must select `DOCKPIPE_MCP_BUILD_NATIVE_HOST:BOOL=ON`
-without an override. An explicit `OFF` with the host enabled must fail at
-configure time. Use `DOCKPIPE_MCP_BUILD_HOST=OFF` for a hostless build.
+On Linux x64 and ARM64, run the application build in a fresh directory.
+The locked build invokes `pipelang build` and `pipelang-sdk-tool model-bindings`.
+The C++ compiler builds the process launcher. Verify that the build creates
+`native-bin/dockpipe-mcp`, `native-bin/dockpipe-mcp-native` and
+`native-bin/core-tools.v1.json` without invoking CMake, CTest or CPack.
+CI checks the process trace and rejects a CMake cache at this point.
 
-Choose the following installed inputs.
+Supply the locked project and verified native provider described under
+[Dispatcher-free application](#dispatcher-free-application). Set
+`PIPELANG_LINK_SDK` to the installed directory containing `link-sdk.json`
+and `PIPELANG_LINK_SDK_SHA256` to the manifest digest. Set `PIPELANG_LLC`
+and `PIPELANG_LINKER` to absolute executable paths.
 
-- Set `PIPESERVE_PREFIX` to the installed PipeServe prefix. Supply the
-  locked project and native dependencies described under
-  [Dispatcher-free application](#dispatcher-free-application).
-- Set `PIPELANG_LINK_SDK` to the installed directory containing
-  `link-sdk.json` and `PIPELANG_LINK_SDK_SHA256` to the manifest's SHA-256.
-  Set `PIPELANG_LLC` and `PIPELANG_LINKER` to absolute executable paths.
+Run the test workflow before packaging. It records the three output
+digests, configures CTest and CPack, builds only the route and REST
+contracts and verifies the application is unchanged. The compatibility
+CMake project still supports direct users. Use a clean test directory
+if an earlier configuration disabled its native host.
+
+- Set `PIPESERVE_PREFIX` to the installed PipeServe prefix for route tests.
 - Set `MCP_CURL_ARCHIVE` and `MCP_CURL_ARCHIVE_SHA256` for the independent
   REST SDK contract. The PipeLang listener uses PipeServe.Client.
   The libcurl installation supplies the static target and headers through
@@ -285,8 +288,9 @@ host, publisher SDK, project and lock digests. Review and commit these files
 together. Leave local registry trust and rollback state outside the checkout.
 
 The build copies the manifest, lock and host binding into `$DOCKPIPE_MCP_BUILD_DIR/managed`,
-runs `pipelang package install` and hashes the generated
-`.pipelang/references.json` for the native build. It never updates the lock.
+then runs `pipelang build` with a fresh project-relative source root.
+The SDK generates `.pipelang/references.json` from the lock during compilation.
+Only the contract workflow passes those references to CMake. The build never updates the lock.
 A missing lock stops the build.
 
 Leave `DOCKPIPE_MCP_PACKAGE_ORIGIN` unset for public HTTPS. For a mounted
