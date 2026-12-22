@@ -32,6 +32,13 @@ runs 1,024 requests against a single listener. Use the SDK revision selected in
 reclamation across async suspension points (PipeLang #188).
 
 The Linux x64 and ARM64 builds select the native PipeLang application by default.
+The build workflow restores packages before invoking CMake. It supplies the
+generated references, their digest and the installed inputs listed below.
+CMake consumes those inputs and builds the launcher, application and tests.
+A fresh configure must select `DOCKPIPE_MCP_BUILD_NATIVE_HOST:BOOL=ON`
+without an override. An explicit `OFF` with the host enabled must fail at
+configure time. Use `DOCKPIPE_MCP_BUILD_HOST=OFF` for a hostless build.
+
 Choose the following installed inputs.
 
 - Set `PIPESERVE_PREFIX` to the installed PipeServe prefix. Supply the

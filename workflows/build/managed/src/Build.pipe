@@ -28,7 +28,7 @@ public Class Build {
         if (target != "linux-x64" && target != "linux-arm64")
             return Result<int,string>.Failure("Unsupported Linux application target");
 
-        var inputs = NativeInputs(repository, directory, sdk, args.At(8), target,
+        var inputs = NativeInputs(repository, directory, sdk, args.At(8),
             args.At(9), args.At(10), args.At(11), args.At(12), args.At(13),
             args.At(14), args.At(15), args.At(16), args.At(17));
 

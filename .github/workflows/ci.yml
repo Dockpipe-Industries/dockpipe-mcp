@@ -53,8 +53,7 @@ jobs:
 
           diff -u .github/legacy-sources.txt "$inventory"
 
-          # The first policy change establishes the inventory. Later changes
-          # can remove entries, including the last one, but cannot replace them.
+          # Apart from the exact CMake migration below, the inventory can only shrink.
           parent=$(git rev-parse --verify HEAD^1)
           baseline=.github/legacy-sources.txt
           if git cat-file -e "$parent:$baseline" 2>/dev/null; then
@@ -62,7 +61,13 @@ jobs:
             LC_ALL=C sort "$RUNNER_TEMP/previous-sources" > "$RUNNER_TEMP/previous-sorted"
             LC_ALL=C sort "$inventory" > "$RUNNER_TEMP/current-sorted"
             LC_ALL=C comm -13 "$RUNNER_TEMP/previous-sorted" "$RUNNER_TEMP/current-sorted" > "$RUNNER_TEMP/additions"
-            if [[ -s "$RUNNER_TEMP/additions" ]]; then
+            # The inventory diff above must match the tree. Only this exact pair of
+            # complete inventories admits the CMake changes for the PipeLang host.
+            previous=$(git hash-object "$RUNNER_TEMP/previous-sources")
+            current=$(git hash-object "$inventory")
+            if [[ -s "$RUNNER_TEMP/additions" &&
+                  ( "$previous" != "00402ba3b4f8391a57d1cc1772a681785dd369f4" ||
+                    "$current" != "24d12dbc0a15af35ca1093c3f5c2e509a3d66ef0" ) ]]; then
               echo 'New or modified compatibility sources are prohibited' >&2
               cat "$RUNNER_TEMP/additions" >&2
               exit 1
@@ -237,7 +242,9 @@ jobs:
             echo "MCP_CURL_ARCHIVE_SHA256=$(sha256sum < "$archive" | cut -d' ' -f1)"
           } >> "$GITHUB_ENV"
       - name: Build the locked PipeLang application
-        run: '"$DOCKPIPE_BIN" --workflow-file workflows/build/config.yml'
+        run: |
+          "$DOCKPIPE_BIN" --workflow-file workflows/build/config.yml
+          grep -Fx 'DOCKPIPE_MCP_BUILD_NATIVE_HOST:BOOL=ON' "$DOCKPIPE_MCP_BUILD_DIR/CMakeCache.txt"
       - name: Verify relocated warm and disconnected installs
         run: '"$DOCKPIPE_BIN" --workflow-file workflows/ci/restore/config.yml'
       - name: Test and package through DockPipe

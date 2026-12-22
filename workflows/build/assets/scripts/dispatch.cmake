@@ -27,42 +27,7 @@ function(run_checked timeout)
     endif()
 endfunction()
 
-if(DOCKPIPE_MCP_OPERATION STREQUAL "build")
-    if(NOT "$ENV{DOCKPIPE_MCP_BUILD_NATIVE_HOST}" MATCHES "^(ON|OFF)?$")
-        message(FATAL_ERROR "DOCKPIPE_MCP_BUILD_NATIVE_HOST must be ON or OFF")
-    endif()
-    if(NOT "$ENV{DOCKPIPE_MCP_APPLICATION}" MATCHES "^(ON|OFF)?$")
-        message(FATAL_ERROR "DOCKPIPE_MCP_APPLICATION must be ON or OFF")
-    endif()
-    set(native_arguments)
-    if("$ENV{DOCKPIPE_MCP_BUILD_NATIVE_HOST}" STREQUAL "ON")
-        if("$ENV{DOCKPIPE_MCP_APPLICATION}" STREQUAL "OFF")
-            message(FATAL_ERROR "The native host requires the PipeLang application")
-        endif()
-        foreach(input DOCKPIPE_MCP_APPLICATION_REFERENCES DOCKPIPE_MCP_APPLICATION_DEPENDENCIES)
-            list(APPEND native_arguments "-D${input}=$ENV{${input}}" "-D${input}_SHA256=$ENV{${input}_SHA256}")
-        endforeach()
-        foreach(input PIPELANG_LINK_SDK PIPELANG_LINK_SDK_SHA256 PIPELANG_LLC PIPELANG_LINKER
-                      MCP_CURL_ARCHIVE MCP_CURL_ARCHIVE_SHA256)
-            list(APPEND native_arguments "-D${input}=$ENV{${input}}")
-        endforeach()
-        list(APPEND native_arguments -DDOCKPIPE_MCP_BUILD_NATIVE_HOST=ON)
-    else()
-        if("$ENV{DOCKPIPE_MCP_APPLICATION}" STREQUAL "ON" OR
-           NOT "$ENV{DOCKPIPE_MCP_APPLICATION_REFERENCES}" STREQUAL "" OR
-           NOT "$ENV{DOCKPIPE_MCP_APPLICATION_DEPENDENCIES}" STREQUAL "")
-            message(FATAL_ERROR "The PipeLang application requires the native host")
-        endif()
-        list(APPEND native_arguments -DDOCKPIPE_MCP_BUILD_NATIVE_HOST=OFF)
-    endif()
-    run_checked(90 "${CMAKE_COMMAND}" -S . -B "${build_dir}" -DCMAKE_BUILD_TYPE=Release
-        -DPIPELANG_SDK_PREFIX=$ENV{PIPELANG_SDK_PREFIX}
-        -DPIPELANG_SDK_MANIFEST_SHA256=$ENV{PIPELANG_SDK_MANIFEST_SHA256}
-        -DPIPESERVE_PREFIX=$ENV{PIPESERVE_PREFIX}
-        -DDOCKPIPE_MCP_BUILD_HOST=ON
-        ${native_arguments})
-    run_checked(600 "${CMAKE_COMMAND}" --build "${build_dir}" --config Release --parallel 2)
-elseif(DOCKPIPE_MCP_OPERATION STREQUAL "test")
+if(DOCKPIPE_MCP_OPERATION STREQUAL "test")
     run_checked(120 "${CMAKE_CTEST_COMMAND}" --test-dir "${build_dir}" --build-config Release
         --output-on-failure --no-tests=error --timeout 30)
 elseif(DOCKPIPE_MCP_OPERATION STREQUAL "package")
@@ -92,5 +57,5 @@ elseif(DOCKPIPE_MCP_OPERATION STREQUAL "package")
     file(SHA256 "${archive}" digest)
     file(WRITE "${build_dir}/package/${archive_name}.sha256" "${digest}  ${archive_name}\n")
 else()
-    message(FATAL_ERROR "Select check, build, test, or package")
+    message(FATAL_ERROR "Select check, test or package. Use workflows/build/config.yml to build.")
 endif()

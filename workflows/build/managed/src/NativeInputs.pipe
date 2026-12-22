@@ -7,7 +7,6 @@ public Record NativeInputs {
     public string Directory;
     public string Sdk;
     public string SdkDigest;
-    public string Target;
     public string LinkSdk;
     public string LinkDigest;
     public string Llc;
