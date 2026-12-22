@@ -17,15 +17,15 @@ records the expected MCP objects by name. It has two independent inputs.
 
 * The 115 runtime capabilities came from an authenticated GET of
   `/api/v1/capabilities` on Linux x64 using DockPipe
-  [ee6c7096](https://github.com/Dockpipe-Industries/dockpipe/blob/ee6c709600867d6125d784187c1c393dec285437/src/lib/application/internal/workflowapi/capability.go).
-  The [Go client](https://github.com/Dockpipe-Industries/dockpipe/blob/ee6c709600867d6125d784187c1c393dec285437/src/lib/sdk/workflowapi/capability.go)
+  [ee6c7096](https://github.com/Dockpipe-Industries/dockpipe/blob/3122949bc76583e7c7daa002a9803640e28a1244/src/lib/application/internal/workflowapi/capability.go).
+  The [Go client](https://github.com/Dockpipe-Industries/dockpipe/blob/3122949bc76583e7c7daa002a9803640e28a1244/src/lib/sdk/workflowapi/capability.go)
   defines the three REST fields. The expected MCP mapping keeps the name and
   description and exposes the complete `input_schema` value as `inputSchema`.
 * The other 14 entries came from [the fixed tool contracts](core-tools.v1.json)
   at MCP revision `e5cde3f7bf3f44b325769c4c9a19808674eb5d1a`. The full
   profile includes command and environment-apply support.
 
-The [WorkflowApi reference](https://github.com/Dockpipe-Industries/dockpipe/tree/ee6c709600867d6125d784187c1c393dec285437/src/lib/sdk/workflowapi/pipelang/tests/discovery/fixtures/v1)
+The [WorkflowApi reference](https://github.com/Dockpipe-Industries/dockpipe/tree/3122949bc76583e7c7daa002a9803640e28a1244/src/lib/sdk/workflowapi/pipelang/tests/discovery/fixtures/v1)
 matches the direct REST response. Compared with `1aaf129c`, the app start
 schema adds `profile_argv_sha256` and the workflow start schema adds
 `binding_grant`. The workflow prepare and start descriptions explain how
