@@ -6,6 +6,18 @@ foreach(input PIPELANG_LINK_SDK PIPELANG_LINK_SDK_SHA256 PIPELANG_LLC PIPELANG_L
     endif()
 endforeach()
 
+if(CMAKE_CROSSCOMPILING OR NOT CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
+    message(FATAL_ERROR "The MCP application requires native Linux x64 or ARM64")
+endif()
+
+set(target_map "${CMAKE_CURRENT_SOURCE_DIR}/workflows/build/managed/targets.json")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${target_map}")
+file(READ "${target_map}" targets)
+string(JSON application_target ERROR_VARIABLE target_error GET "${targets}" "${CMAKE_HOST_SYSTEM_PROCESSOR}")
+if(target_error)
+    message(FATAL_ERROR "Unsupported native MCP architecture: ${CMAKE_HOST_SYSTEM_PROCESSOR}")
+endif()
+
 add_executable(dockpipe_mcp_host native/HostLauncher.cpp)
 target_include_directories(dockpipe_mcp_host PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(dockpipe_mcp_host PRIVATE dockpipe_mcp_routes PipeLang::JsonReader)
@@ -60,7 +72,7 @@ add_custom_target(dockpipe_mcp_native_host
         --llc "${PIPELANG_LLC}" --linker "${PIPELANG_LINKER}"
         --native-dependencies "${DOCKPIPE_MCP_APPLICATION_DEPENDENCIES}"
         --native-dependencies-sha256 "${DOCKPIPE_MCP_APPLICATION_DEPENDENCIES_SHA256}"
-        --entry Dockpipe.Mcp.Host.McpHost.Run --target linux-x64 --profile release
+        --entry Dockpipe.Mcp.Host.McpHost.Run --target "${application_target}" --profile release
         --output "${native_host}"
     BYPRODUCTS "${native_host}"
     VERBATIM)
