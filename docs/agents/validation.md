@@ -216,8 +216,7 @@ the expected decision to match that copy.
 
 For listener qualification include the verifier source in the host project,
 load it before opening the listener, and authenticate after route validation
-but before dispatch. Keep independent caller checks in the compatibility host
-until it is retired. Check for the linked comparison operation and CRYPTO_memcmp.
+but before dispatch. Check for the linked comparison operation and CRYPTO_memcmp.
 Use a single verified copy of libcrypto for both comparison and any existing
 OpenSSL dependency. When Rustls already supplies the pinned full Rust crypto
 archive, use that exact provider with the SHA-256 binding. Linking a second

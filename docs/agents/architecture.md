@@ -55,13 +55,17 @@ publisher's SDK, project and lock to a verified host SDK. The adapter
 cannot repair or override that binding. A failed restore stops the build.
 Both providers must pass direct and installed qualification on both hosts.
 
+The [four native jobs](https://github.com/Dockpipe-Industries/dockpipe-mcp/actions/runs/51113354477)
+passed before removal of the transition listener and loopback dispatcher.
+The legacy PipeServe adapter remains an input to the independent route
+contract test. The installed application uses PipeServe.Host and the
+DockPipe.WorkflowApi package.
+
 ### REST v1 consumer inventory
 
 | Consumer | Dependency |
 | --- | --- |
-| TransitionHost.cpp | Constructs LoopbackDispatch for the compatibility listener. |
-| LoopbackDispatch.hpp | Includes the installed client header and owns the REST v1 client. |
-| sdk/rest/tests/ClientContract.cpp | Exercises the C++ SDK contract independently of either listener. |
+| sdk/rest/tests/ClientContract.cpp | Exercises the C++ SDK contract independently of the listener. |
 | CMake and package consumers | The exported DockpipeRest 1.x config provides Dockpipe::RestV1. |
 
 An organization-wide default-branch search on 2026-12-21 found references to
