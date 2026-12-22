@@ -2,7 +2,20 @@ name: dockpipe-mcp-package
 description: Package the qualified standalone MCP host.
 docker_preflight: false
 steps:
+  - id: record-tested-host
+    kind: host
+    cwd: repo
+    cmd: >-
+      env -C "${DOCKPIPE_MCP_BUILD_DIR:?}/native-bin"
+      sha256sum dockpipe-mcp dockpipe-mcp-native core-tools.v1.json
+      > "$DOCKPIPE_MCP_BUILD_DIR/tested-host.sha256"
   - id: package
     kind: host
     cwd: repo
     cmd: cmake -DDOCKPIPE_MCP_OPERATION=package -P workflows/build/assets/scripts/dispatch.cmake
+  - id: verify-tested-host
+    kind: host
+    cwd: repo
+    cmd: >-
+      env -C "$DOCKPIPE_MCP_BUILD_DIR/native-bin"
+      sha256sum --check --strict ../tested-host.sha256

@@ -14,8 +14,11 @@ public Class NativeApplication {
         string digest,
         CancellationToken token) {
         string directory = inputs.Directory;
+        // Package the tested outputs. CPack's default preinstall dependency would invoke
+        // the frozen x64-only compiler target again, even on an ARM64 runner.
         string configured = try Build.RunTool("/usr/bin/cmake", [
             "-S", inputs.Repository, "-B", directory, "-DCMAKE_BUILD_TYPE=Release",
+            "-DCMAKE_SKIP_INSTALL_ALL_DEPENDENCY=ON",
             "-DBUILD_TESTING=ON", "-DDOCKPIPE_MCP_BUILD_HOST=ON", "-DDOCKPIPE_MCP_BUILD_NATIVE_HOST=ON",
             "-DPIPELANG_SDK_PREFIX=" + inputs.Sdk, "-DPIPELANG_SDK_MANIFEST_SHA256=" + inputs.SdkDigest,
             "-DPIPESERVE_PREFIX=" + inputs.PipeServe, "-DPIPELANG_LINK_SDK=" + inputs.LinkSdk,
