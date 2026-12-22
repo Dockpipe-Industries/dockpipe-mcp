@@ -32,6 +32,10 @@ same arguments. Connect the MCP client to `https://127.0.0.1:8443/mcp` with
 the granted client certificate and caller credential. Send REST approval
 requests directly to the runtime's loopback address.
 
+If an exchange ends before you receive an acknowledgement, check the runtime’s
+run or workflow records before retrying a mutation. Cancelling the exchange
+does not undo an operation that DockPipe has already accepted.
+
 ## Build and install the workflow package
 
 Run the build, test, and package workflows with the inputs in
