@@ -4,24 +4,23 @@ set -eu
 : "${DOCKPIPE_BIN:?Select the pinned DockPipe executable}"
 : "${RUNNER_TEMP:?Select the CI work directory}"
 : "${GITHUB_ENV:?Select the CI environment output file}"
+root=$PWD
+
+run_dependency_workflow() (
+    dependency_root=$1
+    unset DOCKPIPE_REPO_ROOT DOCKPIPE_WORKDIR DOCKPIPE_SOURCE_ROOT
+    cd "$dependency_root"
+    "$DOCKPIPE_BIN" --workdir "$dependency_root" --workflow-file "$dependency_root/workflows/build/config.yml"
+)
 
 read_pin() {
     sed -n "s/^$1=//p" tooling/native-source.lock
 }
-
-build_dependency() (
-    cd "$1"
-
-    # The parent host step exports the MCP source root. Let DockPipe use this checkout.
-    unset DOCKPIPE_SOURCE_ROOT
-    "$DOCKPIPE_BIN" --workflow-file workflows/build/config.yml
-)
-
 test "$(git -C .ci-pipelang rev-parse HEAD)" = "$(read_pin PIPELANG)"
 test "$(git -C .ci-pipeserve rev-parse HEAD)" = "$(read_pin PIPESERVE)"
 
 export PIPELANG_NATIVE_TOOLCHAIN_PROOF="$RUNNER_TEMP/pipelang-native"
-build_dependency .ci-pipelang
+run_dependency_workflow "$root/.ci-pipelang"
 
 sdk="$PIPELANG_NATIVE_TOOLCHAIN_PROOF/sdk"
 export PIPE_SERVE_SDK_PREFIX="$sdk"
@@ -40,7 +39,7 @@ export PIPE_SERVE_OPENSSL_ARCH_INCLUDE="/usr/include/$triplet"
 export PIPE_SERVE_OPENSSL_SSL_LIBRARY="/usr/lib/$triplet/libssl.so"
 export PIPE_SERVE_OPENSSL_CRYPTO_LIBRARY="/usr/lib/$triplet/libcrypto.so"
 export PIPE_SERVE_PROOF="$RUNNER_TEMP/pipeserve-native"
-build_dependency .ci-pipeserve
+run_dependency_workflow "$root/.ci-pipeserve"
 
 pipeserve_prefix="$PIPE_SERVE_PROOF/install"
 pipe_serve_config=$(find "$pipeserve_prefix" -name PipeServeConfig.cmake -print)

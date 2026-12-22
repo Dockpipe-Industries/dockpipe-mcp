@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21.1)
-project(DockpipeMcpPipeServe LANGUAGES CXX)
+project(DockpipeMcpPipeServe VERSION 0.1.0 LANGUAGES CXX)
 
 foreach(input PIPELANG_SDK_PREFIX PIPELANG_SDK_MANIFEST_SHA256 PIPESERVE_PREFIX)
     if("${${input}}" STREQUAL "")
@@ -35,12 +35,17 @@ file(WRITE "${source_references}"
 pipelang_add_model(dockpipe_mcp_routes
     PROJECT_ROOT "${CMAKE_CURRENT_SOURCE_DIR}"
     SOURCE_ROOT src
-    ENTRY Router.pipe
+    ENTRY McpWorkflowCallDecoder.pipe
     NAMESPACE dockpipe_mcp_routes
     SOURCE_LIBRARIES "${source_references}"
     OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/generated")
 
-add_library(dockpipe_mcp_pipeserve STATIC Application.cpp BearerCredentials.cpp McpArguments.cpp McpWorkflowCalls.cpp)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/contracts/core-tools.v1.json")
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/contracts/core-tools.v1.json" CORE_TOOL_CONTRACT)
+configure_file(contracts/CoreTools.hpp.in CoreTools.hpp @ONLY)
+add_library(dockpipe_mcp_pipeserve STATIC
+    Application.cpp BearerCredentials.cpp McpDiscovery.cpp McpLifecycle.cpp McpProtocol.cpp McpWorkflowCalls.cpp)
+target_include_directories(dockpipe_mcp_pipeserve PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(dockpipe_mcp_pipeserve PUBLIC dockpipe_mcp_routes PipeServe::PipeServe PRIVATE OpenSSL::Crypto PipeLang::JsonReader)
 target_include_directories(dockpipe_mcp_pipeserve PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_features(dockpipe_mcp_pipeserve PUBLIC cxx_std_20)
@@ -53,22 +58,23 @@ if(BUILD_TESTING)
     set_tests_properties(dockpipe_mcp_pipeserve_routes PROPERTIES TIMEOUT 10)
 endif()
 
-option(DOCKPIPE_MCP_BUILD_TRANSITION_HOST "Build the loopback PipeServe compatibility host" OFF)
-if(DOCKPIPE_MCP_BUILD_TRANSITION_HOST)
-    find_package(CURL REQUIRED)
-    add_library(dockpipe_rest_v1 STATIC sdk/rest/Client.cpp)
-    target_include_directories(dockpipe_rest_v1 PUBLIC sdk/rest/include)
-    target_compile_features(dockpipe_rest_v1 PUBLIC cxx_std_20)
-    target_link_libraries(dockpipe_rest_v1 PUBLIC CURL::libcurl)
-    add_executable(dockpipe_mcp_transition_host TransitionHost.cpp LoopbackDispatch.cpp)
-    target_link_libraries(dockpipe_mcp_transition_host PRIVATE dockpipe_mcp_pipeserve dockpipe_rest_v1)
+option(DOCKPIPE_MCP_BUILD_HOST "Build the standalone DockPipe MCP host" ON)
+if(DOCKPIPE_MCP_BUILD_HOST)
+    add_subdirectory(sdk/rest)
+    add_executable(dockpipe_mcp_host TransitionHost.cpp LoopbackDispatch.cpp)
+    target_compile_definitions(dockpipe_mcp_host PRIVATE DOCKPIPE_MCP_VERSION="${PROJECT_VERSION}")
+    set_target_properties(dockpipe_mcp_host PROPERTIES OUTPUT_NAME dockpipe-mcp)
+    target_link_libraries(dockpipe_mcp_host PRIVATE dockpipe_mcp_pipeserve Dockpipe::RestV1 PipeLang::JsonReader)
+    file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/dockpipe-mcp-host-$<CONFIG>.path"
+        CONTENT "$<TARGET_FILE:dockpipe_mcp_host>\n")
 endif()
 
-if(DOCKPIPE_MCP_BUILD_TRANSITION_HOST)
-    install(TARGETS dockpipe_mcp_transition_host RUNTIME DESTINATION bin)
+if(DOCKPIPE_MCP_BUILD_HOST)
+    install(TARGETS dockpipe_mcp_host RUNTIME DESTINATION bin)
     install(FILES LICENSE DESTINATION share/licenses/dockpipe-mcp)
     set(CPACK_PACKAGE_NAME "dockpipe-mcp")
-    set(CPACK_PACKAGE_VERSION "0.1.0")
+    set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
     set(CPACK_GENERATOR "TGZ")
+    set(CPACK_PACKAGE_CHECKSUM "SHA256")
     include(CPack)
 endif()

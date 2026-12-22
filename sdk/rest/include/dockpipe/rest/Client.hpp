@@ -21,6 +21,7 @@ struct Response {
 
 enum class TransferFailure {
     None,
+    InvalidRequest,
     Unavailable,
     ResponseTooLarge,
 };
@@ -32,14 +33,11 @@ struct Transfer {
 
 class Client {
 public:
+    // Construct the first client during single-threaded process startup.
     Client(std::uint16_t loopbackPort, std::string bearerToken);
 
     Transfer Call(std::string_view method, std::string_view resource, std::span<const std::uint8_t> body,
                   const Headers& headers = {}) const;
-
-    // Used only while clients still qualify the migration fallback.
-    Transfer ForwardMcpCompatibility(std::string_view method, std::span<const std::uint8_t> body,
-                                     const Headers& headers) const;
 
 private:
     Transfer Send(std::string_view method, std::string_view target, std::span<const std::uint8_t> body,

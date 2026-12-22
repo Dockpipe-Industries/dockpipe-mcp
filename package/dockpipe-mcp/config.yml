@@ -1,0 +1,7 @@
+name: dockpipe-mcp
+description: Serve MCP clients over mutually authenticated HTTPS using a local Dockpipe workflow API.
+docker_preflight: false
+steps:
+  - id: serve
+    kind: host
+    cmd: exec "$DOCKPIPE_WORKFLOW_DIR/assets/tooling/bin/dockpipe-mcp" --workflow-arguments

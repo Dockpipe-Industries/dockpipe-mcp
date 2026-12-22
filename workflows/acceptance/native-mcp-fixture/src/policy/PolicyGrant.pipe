@@ -1,0 +1,7 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpRegistry;
+
+public Record PolicyGrant {
+    public string Feature;
+    public List<string> Roots;
+}

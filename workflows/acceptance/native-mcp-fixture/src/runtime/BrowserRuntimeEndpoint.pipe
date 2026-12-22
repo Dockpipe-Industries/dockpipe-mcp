@@ -1,0 +1,7 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpFixture;
+
+public Record BrowserRuntimeEndpoint {
+    public string Chromium;
+    public string Destination;
+}

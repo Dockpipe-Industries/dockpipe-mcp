@@ -1,0 +1,8 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpCli;
+
+import PipeLang.Json;
+
+public json(snake_case) Record ReviewedCommand {
+    public List<string> Arguments;
+}

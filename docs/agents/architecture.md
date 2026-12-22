@@ -8,9 +8,8 @@ of workflows, runs, and resource sessions. PipeServe owns TLS and HTTP dispatch.
 Keep these responsibilities separate and place policy where the protected
 resource is owned.
 
-The initial extraction carries over DockPipe's existing PipeServe transition
-host and compatibility contract. Its bounded Go MCP compatibility forwarding
-remains until the standalone tool discovery and invocation path can use REST
-throughout. Qualify the REST-only path against an independently running DockPipe
-service before making the standalone host the default. Keep old public tool
-names, shapes, and approval behavior covered by the shared contract.
+The standalone host authenticates the transport peer and caller on `/mcp`.
+It terminates initialization-based and per-request Streamable HTTP locally.
+The adapter's REST SDK uses the caller credential to access the loopback
+runtime. Operators send approvals directly to that runtime. The adapter
+acceptance fixtures own public MCP tool names, schemas, and response shapes.

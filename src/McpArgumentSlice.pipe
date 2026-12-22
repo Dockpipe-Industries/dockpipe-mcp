@@ -1,0 +1,73 @@
+module Dockpipe.Mcp.Http;
+
+// The workflow decoder validates the whole JSON document before locating this slice.
+public model Class McpArgumentSlice {
+    private const string ArgumentsName = "\"arguments\"";
+    private const uint32 Quote = 34u;
+    private const uint32 Escape = 92u;
+    private const uint32 LeftBrace = 123u;
+    private const uint32 RightBrace = 125u;
+    private const uint32 LeftBracket = 91u;
+    private const uint32 RightBracket = 93u;
+    private const uint32 Colon = 58u;
+
+    private pure int SkipWhitespace(ByteBuffer body, int start) {
+        int index = start;
+        while (index < body.Length) {
+            uint32 byte = body.At(index);
+            if (byte != 32u && byte != 9u && byte != 10u && byte != 13u)
+                return index;
+            index = index + 1;
+        }
+        return index;
+    }
+
+    private pure int StartOfArguments(ByteBuffer body, int afterName) {
+        int colon = SkipWhitespace(body, afterName);
+        if (colon >= body.Length || body.At(colon) != Colon)
+            return -1;
+
+        int start = SkipWhitespace(body, colon + 1);
+        if (start >= body.Length || body.At(start) != LeftBrace)
+            return -1;
+
+        return start;
+    }
+
+    public pure Result<ByteBuffer,string> Read(ByteBuffer body) {
+        int depth = 0;
+        int stringStart = -1;
+        int argumentsStart = -1;
+        int nameLength = string.Utf8Length(ArgumentsName);
+        for (int index = 0; index < body.Length; index = index + 1) {
+            uint32 byte = body.At(index);
+            if (stringStart >= 0) {
+                if (byte == Escape) {
+                    index = index + 1;
+                } else if (byte == Quote) {
+                    int length = index + 1 - stringStart;
+                    if (argumentsStart < 0 && depth == 2 && length == nameLength &&
+                        body.Slice(stringStart, length).DecodeUtf8() == ArgumentsName) {
+                        argumentsStart = StartOfArguments(body, index + 1);
+                        if (argumentsStart < 0)
+                            return Result<ByteBuffer,string>.Failure("mcp.workflow_call.not_applicable");
+
+                        index = argumentsStart - 1;
+                    }
+                    stringStart = -1;
+                }
+            } else if (byte == Quote) {
+                stringStart = index;
+            } else if (byte == LeftBrace || byte == LeftBracket) {
+                depth = depth + 1;
+            } else if (byte == RightBrace || byte == RightBracket) {
+                depth = depth - 1;
+                if (argumentsStart >= 0 && depth == 2) {
+                    ByteBuffer arguments = body.Slice(argumentsStart, index + 1 - argumentsStart);
+                    return Result<ByteBuffer,string>.Success(arguments);
+                }
+            }
+        }
+        return Result<ByteBuffer,string>.Failure("mcp.workflow_call.not_applicable");
+    }
+}
