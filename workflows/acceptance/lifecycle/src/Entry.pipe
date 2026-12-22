@@ -1,0 +1,131 @@
+// Copyright DockPipe contributors. SPDX-License-Identifier: Apache-2.0
+module Dockpipe.Mcp.Host;
+
+import PipeLang.Json;
+import PipeServe.Http;
+
+/// <summary>Exercises authenticated protocol decisions without linking a compatibility dispatcher.</summary>
+public Class Entry {
+    /// <summary>Checks lifecycle responses and both response-size limits without a fallback.</summary>
+    /// <param name="arguments">Contract path followed by transport, rpc, negotiation or per-request.</param>
+    /// <param name="token">Cancels parsing or serialization.</param>
+    /// <returns>The number of verified fixtures or a failure identifying the case.</returns>
+    public static async Task<Result<int,string>> Run(Array<string> arguments,
+        CancellationToken token) {
+        if (arguments.Length != 2)
+            return Result<int,string>.Failure("expected the lifecycle contract path and group");
+
+        var bytes = try File.ReadBytes(arguments.At(0), 65536, token);
+        var limits = new JsonReadLimits { inputBytes = 65536 };
+        var contract = try LifecycleContractJsonCodec.DecodeOwned(bytes, limits, true, token);
+        if (contract.Cases.Count != 33)
+            return Result<int,string>.Failure("expected all 33 lifecycle fixtures");
+
+        string group = arguments.At(1);
+        int expected = 0;
+        if (group == "transport")
+            expected = 12;
+        else if (group == "rpc")
+            expected = 10;
+        else if (group == "negotiation")
+            expected = 6;
+        else if (group == "per-request")
+            expected = 5;
+        else
+            return Result<int,string>.Failure("unknown lifecycle fixture group");
+
+        var names = HashSet<string>.Empty();
+        int verified = 0;
+        var service = Json.CreateReader();
+        try {
+            var lifecycle = new McpLifecycle(service);
+            foreach (LifecycleCase example in contract.Cases) {
+                if (!names.Add(example.Name))
+                    return Result<int,string>.Failure("duplicate lifecycle case " + example.Name);
+
+                if (example.Group == group) {
+                    try await Check(lifecycle, example, token);
+                    verified = verified + 1;
+                }
+            }
+
+            if (verified != expected)
+                return Result<int,string>.Failure("missing lifecycle fixtures in " + group);
+
+            if (group == "rpc") {
+                var suite = new Entry(service);
+                try await suite.CheckReplyLimits(lifecycle, token);
+            }
+
+            return Result<int,string>.Success(verified);
+        } finally {
+            Json.ReleaseReader(service);
+        }
+    }
+
+    private JsonReader reader;
+
+    private Entry(JsonReader reader) {
+        this.reader = reader;
+    }
+
+    private static async Task<Result<void,string>> Check(McpLifecycle lifecycle,
+        LifecycleCase example,
+        CancellationToken token) {
+        var headers = example.Headers;
+        if (!headers.ContainsKey("accept"))
+            headers.Add("accept", "application/json, text/event-stream");
+        if (!headers.ContainsKey("content-type"))
+            headers.Add("content-type", "application/json");
+
+        var request = HttpRequest(example.Method, "/mcp", ByteBuffer.FromUtf8(example.Body), "", headers);
+        var handled = try await lifecycle.HandleAsync(request, new ToolDiscovery(), new ToolCalls(), token);
+        if (!handled.HasValue)
+            return Result<void,string>.Failure("unexpected fallback for " + example.Name);
+
+        var response = handled.Value;
+        if (response.status != example.Status || response.contentType != example.ContentType)
+            return Result<void,string>.Failure("wrong response status or media type for " + example.Name);
+
+        bool hasAllow = response.headers.ContainsKey("Allow");
+        if (hasAllow != (example.Allow != "") || (hasAllow && response.headers.At("Allow") != example.Allow))
+            return Result<void,string>.Failure("wrong Allow header for " + example.Name);
+
+        if (response.body != ByteBuffer.FromUtf8(example.Reply))
+            return Result<void,string>.Failure("wrong response bytes for " + example.Name);
+
+        return Result<void,string>.Success();
+    }
+
+    private async Task<Result<void,string>> CheckReplyLimits(McpLifecycle lifecycle, CancellationToken token) {
+        var headers = Dictionary<string,string>.Empty();
+        headers.Add("accept", "application/json, text/event-stream");
+        headers.Add("content-type", "application/json");
+
+        string id = "0123456789abcdef";
+        for (int index = 0; index < 8; index = index + 1)
+            id = id + id;
+
+        Array<string> methods = ["ping", "unknown"];
+        foreach (string method in methods) {
+            var message = ProbeRequest("2.0", method, id);
+            var output = Json.CreateValueOutput(reader, 8192);
+            try {
+                var codec = new ProbeRequestJsonCodec(reader, output);
+                var bytes = try codec.Encode(message, false, token);
+                var request = HttpRequest("POST", "/mcp", bytes, "", headers);
+                var response = try await lifecycle.HandleAsync(request, new ToolDiscovery(), new ToolCalls(), token);
+                if (!response.HasValue || response.Value.status != 400)
+                    return Result<void,string>.Failure("oversized ID returned an unexpected status");
+
+                string expected = "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"Parse error\"}}";
+                if (response.Value.body.DecodeUtf8() != expected)
+                    return Result<void,string>.Failure("oversized ID returned an unexpected error envelope");
+            } finally {
+                Json.ReleaseValueOutput(output);
+            }
+        }
+
+        return Result<void,string>.Success();
+    }
+}

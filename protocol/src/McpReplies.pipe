@@ -1,0 +1,121 @@
+// Copyright DockPipe contributors. SPDX-License-Identifier: Apache-2.0
+module Dockpipe.Mcp.Host;
+
+import PipeLang.Json;
+import PipeServe.Http;
+
+/// <summary>Encodes protocol responses before releasing the request's JSON document.</summary>
+public Class McpReplies {
+    private JsonReader reader;
+
+    /// <summary>Uses the request reader for all output.</summary>
+    /// <param name="reader">Owner of the borrowed request ID, if present.</param>
+    public McpReplies(JsonReader reader) {
+        this.reader = reader;
+    }
+
+    private static HttpResponse JsonResponse(int status, ByteBuffer body) {
+        return HttpResponse(status, "application/json", body, Dictionary<string,string>.Empty());
+    }
+
+    /// <summary>Acknowledges a notification without an RPC response envelope.</summary>
+    /// <returns>An empty HTTP 202 response.</returns>
+    public Result<HttpResponse?,string> Accepted() {
+        return Result<HttpResponse?,string>.Success(JsonResponse(202, ByteBuffer.Empty()));
+    }
+
+    /// <summary>Writes a ping, initialization or server discovery result.</summary>
+    /// <param name="id">Original number or string from the open document.</param>
+    /// <param name="modern">Include per-request metadata.</param>
+    /// <param name="discovery">Include supported versions and tool capabilities.</param>
+    /// <param name="version">Negotiated handshake version or an empty string.</param>
+    /// <param name="token">Cancels serialization for this request.</param>
+    /// <returns>A bounded JSON reply or a serialization error.</returns>
+    public Result<HttpResponse?,string> Reply(JsonNode id,
+        bool modern,
+        bool discovery,
+        string version,
+        CancellationToken token) {
+        var server = McpServerInfo("dockpipe", "1");
+        var result = new McpLifecycleResult { ResultType = null };
+        if (modern) {
+            result.ResultType = "complete";
+            result.Metadata = McpResultMetadata(server);
+        }
+
+        if (discovery)
+            result.Versions = McpVersions.Supported();
+
+        if (version != "") {
+            result.Version = version;
+            result.Server = server;
+        }
+
+        if (discovery || version != "")
+            result.Capabilities = McpCapabilities(Dictionary<string,string>.Empty());
+
+        var output = Json.CreateValueOutput(reader, 1024);
+        try {
+            var codec = new McpLifecycleReplyJsonCodec(reader, output);
+            var body = try codec.Encode(McpLifecycleReply("2.0", id, result), false, token);
+            return Result<HttpResponse?,string>.Success(JsonResponse(200, body));
+        } finally {
+            Json.ReleaseValueOutput(output);
+        }
+    }
+
+    /// <summary>Writes an RPC error with an explicit null when there is no valid correlation ID.</summary>
+    /// <param name="id">Borrowed string or number, absent for malformed or uncorrelated requests.</param>
+    /// <param name="status">HTTP status for the current protocol version.</param>
+    /// <param name="code">JSON-RPC or MCP error code.</param>
+    /// <param name="message">Protocol error text safe to return to the caller.</param>
+    /// <param name="requested">Rejected version, included only for an unsupported version.</param>
+    /// <param name="token">Cancels serialization for this request.</param>
+    /// <returns>A bounded error response, cancellation or a serialization failure.</returns>
+    public Result<HttpResponse?,string> ErrorReply(JsonNode? id,
+        int status,
+        int code,
+        string message,
+        string requested,
+        CancellationToken token) {
+        // Optional record fields omit absent values. JSON-RPC requires a literal null ID.
+        var output = Json.CreateValueOutput(reader, 2048);
+        try {
+            try output.BeginObject();
+            try output.Name("jsonrpc");
+            try output.WriteText("2.0");
+            try output.Name("id");
+            if (id.HasValue)
+                try output.WriteValue(id.Value, token);
+            else
+                try output.WriteNull();
+
+            try output.Name("error");
+            try output.BeginObject();
+            try output.Name("code");
+            try output.WriteInteger(code);
+            try output.Name("message");
+            try output.WriteText(message);
+            if (code == -32022) {
+                try output.Name("data");
+                try output.BeginObject();
+                try output.Name("supported");
+                try output.BeginArray();
+                foreach (string version in McpVersions.Supported())
+                    try output.WriteText(version);
+
+                try output.EndArray();
+                try output.Name("requested");
+                try output.WriteText(requested);
+                try output.EndObject();
+            }
+
+            try output.EndObject();
+            try output.EndObject();
+            var body = try output.Finish(token);
+            return Result<HttpResponse?,string>.Success(JsonResponse(status, body));
+        } finally {
+            Json.ReleaseValueOutput(output);
+        }
+    }
+}

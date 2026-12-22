@@ -4,6 +4,7 @@ module PipeServe.McpCli;
 import PipeLang.Processes;
 import PipeServe.McpFixtureSupport;
 
+/// <summary>Creates the local archives used to verify reviewed package and dependency identities.</summary>
 public Class FixturePackages {
     public const string WorkflowEntry = "workflows/fixture/config.yml";
     public const string Message = "PipeServe installed package fixture\n";
@@ -12,27 +13,42 @@ public Class FixturePackages {
     private string staging;
     private string globalRoot;
 
+    /// <summary>Uses a private staging directory and package store for one replay.</summary>
+    /// <param name="staging">Private directory for the staged catalog and peer process.</param>
+    /// <param name="globalRoot">Isolated DockPipe package store for this replay.</param>
     public FixturePackages(string staging, string globalRoot) {
         this.staging = staging;
         this.globalRoot = globalRoot;
     }
 
+    /// <summary>Archives a host-only workflow with an optional resolver that writes a report.</summary>
+    /// <param name="dependency">Selects the staged resolver instead of the packaged message.</param>
+    /// <param name="token">Cancels staging and archiving.</param>
+    /// <returns>The path to the workflow archive.</returns>
     public Result<string,string> Workflow(bool dependency, CancellationToken token) {
         string prefix = staging + "/workflows/fixture";
         try Mkdir(prefix + "/assets", token);
+        // Both fixture steps run on the host. Neither needs access to a Docker daemon.
+        string configuration = "name: fixture\ndocker_preflight: false\nimports: [steps.yml]\n";
         string metadata = "schema: 1\nkind: workflow\nname: fixture\nversion: 1.0.0\nallow_clone: true\n";
         string steps = "steps:\n  - kind: host\n    cmd: cat \"$DOCKPIPE_WORKFLOW_DIR/assets/message.txt\"\n";
+
         if (dependency) {
             metadata = metadata + "requires_resolvers: [dependency]\n";
             steps = "steps:\n  - kind: host\n    run: scripts/dependency/report.sh\n";
         }
+
         try Write(prefix + "/package.yml", metadata, token);
-        try Write(prefix + "/config.yml", "name: fixture\nimports: [steps.yml]\n", token);
+        try Write(prefix + "/config.yml", configuration, token);
         try Write(prefix + "/steps.yml", steps, token);
         try Write(prefix + "/assets/message.txt", Message, token);
         return Archive("workflow", "fixture", token);
     }
 
+    /// <summary>Writes the reviewed resolver or replaces its archive with a failing implementation.</summary>
+    /// <param name="changed">Selects the replacement used to verify review-time staging.</param>
+    /// <param name="token">Cancels staging and archiving.</param>
+    /// <returns>The current resolver archive path.</returns>
     public Result<string,string> Dependency(bool changed, CancellationToken token) {
         string prefix = staging + "/resolvers/dependency";
         try Mkdir(prefix + "/assets/scripts", token);
@@ -46,6 +62,10 @@ public Class FixturePackages {
         return Archive("resolver", "dependency", token);
     }
 
+    /// <summary>Computes the review identity of a bounded fixture archive before replacement.</summary>
+    /// <param name="path">Archive to read within the fixture size limit.</param>
+    /// <param name="token">Cancels the bounded read or digest calculation.</param>
+    /// <returns>The archive digest, cancellation or a read or hashing error.</returns>
     public static Result<string,string> Pin(string path, CancellationToken token) {
         var bytes = try File.ReadBytes(path, 32768, token);
         return FixtureDigest.Hash(bytes, token);
@@ -61,11 +81,13 @@ public Class FixturePackages {
         return Result<string,string>.Success(destination);
     }
 
-    private Result<void,string> Mkdir(string path, CancellationToken token)
-        => Run("/usr/bin/mkdir", ["-p", "--", path], token);
+    private Result<void,string> Mkdir(string path, CancellationToken token) {
+        return Run("/usr/bin/mkdir", ["-p", "--", path], token);
+    }
 
-    private static Result<void,string> Write(string path, string text, CancellationToken token)
-        => File.WriteBytesAtomic(path, ByteBuffer.FromUtf8(text), 4096, token);
+    private static Result<void,string> Write(string path, string text, CancellationToken token) {
+        return File.WriteBytesAtomic(path, ByteBuffer.FromUtf8(text), 4096, token);
+    }
 
     private Result<void,string> Run(string tool, Array<string> arguments, CancellationToken token) {
         var result = Process.Run(tool, arguments, staging, 5000, 0, 4096, token);

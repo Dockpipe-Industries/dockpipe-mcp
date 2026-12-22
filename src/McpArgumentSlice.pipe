@@ -1,6 +1,6 @@
 module Dockpipe.Mcp.Http;
 
-// The workflow decoder validates the whole JSON document before locating this slice.
+/// <summary>Preserves the original argument object for tools that require the exact input bytes.</summary>
 public model Class McpArgumentSlice {
     private const string ArgumentsName = "\"arguments\"";
     private const uint32 Quote = 34u;
@@ -34,6 +34,9 @@ public model Class McpArgumentSlice {
         return start;
     }
 
+    /// <summary>Locates the arguments of an already validated JSON-RPC request.</summary>
+    /// <param name="body">Complete request bytes checked by the workflow decoder.</param>
+    /// <returns>The original object slice or failure when its bounds cannot be established.</returns>
     public pure Result<ByteBuffer,string> Read(ByteBuffer body) {
         int depth = 0;
         int stringStart = -1;

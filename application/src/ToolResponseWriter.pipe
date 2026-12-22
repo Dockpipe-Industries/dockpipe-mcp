@@ -1,0 +1,176 @@
+// Copyright DockPipe contributors. SPDX-License-Identifier: Apache-2.0
+module Dockpipe.Mcp.Host;
+
+import DockPipe.WorkflowApi;
+import PipeLang.Json;
+import PipeServe.Http;
+
+/// <summary>Projects service results to bounded MCP content without retaining the response document.</summary>
+public Class ToolResponseWriter {
+    private JsonReader reader;
+    private JsonNode id;
+    private bool modern;
+
+    /// <summary>Uses the current request's identifier and negotiated protocol mode.</summary>
+    /// <param name="reader">Reader that owns all borrowed values.</param>
+    /// <param name="id">Original JSON-RPC identifier.</param>
+    /// <param name="modern">Whether per-request metadata is required.</param>
+    public ToolResponseWriter(JsonReader reader, JsonNode id, bool modern) {
+        this.reader = reader;
+        this.id = id;
+        this.modern = modern;
+    }
+
+    /// <summary>Returns a tool error without implying the operation can safely be repeated.</summary>
+    /// <param name="message">Service error suitable for this caller.</param>
+    /// <param name="token">Cancels response encoding.</param>
+    /// <returns>A bounded application-level error.</returns>
+    public Result<HttpResponse?,string> ErrorResult(string message, CancellationToken token) {
+        return Encode(message, null, "", token);
+    }
+
+    /// <summary>Writes an SDK result while its document is open.</summary>
+    /// <param name="reply">Service response or verified error.</param>
+    /// <param name="capability">Whether to wrap arbitrary JSON in a result object.</param>
+    /// <param name="imageField">Verified metadata name to move into PNG content, or empty.</param>
+    /// <param name="token">Cancels projection and encoding.</param>
+    /// <returns>The complete tool response or failure without a partial body.</returns>
+    public Result<HttpResponse?,string> Write(WorkflowReply reply,
+        bool capability,
+        string imageField,
+        CancellationToken token) {
+        if (!reply.Body.HasValue)
+            return ErrorResult(reply.Text, token);
+
+        string text = reply.Text;
+        int last = string.Utf8Length(text) - 1;
+        if (last >= 0 && string.ByteAtOr(text, last, -1) == 10)
+            text = string.Utf8Slice(text, 0, last);
+
+        if (!capability)
+            return Encode(text, reply.Body, "", token);
+
+        var root = reply.Body.Value;
+        if (imageField == "" || (try reader.Kind(root)) != JsonKind.Object)
+            return Wrap(root, text, "", token);
+
+        var output = Json.CreateValueOutput(reader, HttpLimits.MaximumResponseBytes);
+        try {
+            string image = "";
+            try output.BeginObject();
+            int count = try reader.Count(root);
+            for (int index = 0; index < count; index = index + 1) {
+                var member = try reader.At(root, index);
+                int length = try reader.NameLength(member);
+                var name = try reader.NameSlice(member, 0, length);
+                string field = name.DecodeUtf8();
+                if (field != imageField) {
+                    try output.Name(field);
+                    try output.WriteValue(member, token);
+                    continue;
+                }
+
+                var kind = try reader.Kind(member);
+                if (kind == JsonKind.Null)
+                    continue;
+                if (kind != JsonKind.String)
+                    return ErrorResult("DockPipe returned invalid image data", token);
+
+                int size = try reader.ScalarLength(member);
+                var payload = try reader.ScalarSlice(member, 0, size);
+                image = payload.DecodeUtf8();
+            }
+
+            try output.EndObject();
+            var metadata = try output.Finish(token);
+            return Project(metadata, image, token);
+        } finally {
+            Json.ReleaseValueOutput(output);
+        }
+    }
+
+    private Result<HttpResponse?,string> Project(ByteBuffer bytes,
+        string image,
+        CancellationToken token) {
+        int document = try reader.BeginDocument(Limits());
+        try {
+            try reader.AppendDocument(document, bytes);
+            var root = try reader.CompleteDocument(document, token);
+            return Wrap(root, bytes.DecodeUtf8(), image, token);
+        } finally {
+            Close(document);
+        }
+    }
+
+    private Result<HttpResponse?,string> Wrap(JsonNode value,
+        string text,
+        string image,
+        CancellationToken token) {
+        var output = Json.CreateValueOutput(reader, HttpLimits.MaximumResponseBytes);
+        try {
+            var codec = new CapabilityValueJsonCodec(reader, output);
+            var wrapped = try codec.Encode(CapabilityValue(value), false, token);
+            var limits = Limits();
+            limits.depth = 17;
+            limits.nodes = 2049;
+            int document = try reader.BeginDocument(limits);
+            try {
+                try reader.AppendDocument(document, wrapped);
+                var root = try reader.CompleteDocument(document, token);
+                return Encode(text, root, image, token);
+            } finally {
+                Close(document);
+            }
+        } finally {
+            Json.ReleaseValueOutput(output);
+        }
+    }
+
+    private static JsonReadLimits Limits() {
+        return new JsonReadLimits {
+            inputBytes = 65536,
+            nodes = 2048,
+            depth = 16,
+            decodedBytes = 65536,
+            nameBytes = 4096,
+            retainedBytes = 1048576
+        };
+    }
+
+    private void Close(int document) {
+        var closed = reader.CloseDocument(document);
+        if (!closed.IsSuccess)
+            throw Error(closed.Error);
+    }
+
+    private Result<HttpResponse?,string> Encode(string text,
+        JsonNode? value,
+        string image,
+        CancellationToken token) {
+        var content = List<ToolContent>.Empty();
+        if (image != "")
+            content.Add(new ToolContent { Type = "image", MimeType = "image/png", Data = image });
+
+        content.Add(new ToolContent { Type = "text", Text = text });
+        var result = new ToolResult { Content = content };
+        if (modern) {
+            result.ResultType = "complete";
+            result.Metadata = McpResultMetadata(McpServerInfo("dockpipe", "1"));
+        }
+
+        if (value.HasValue)
+            result.StructuredContent = value.Value;
+        else
+            result.IsError = true;
+
+        var output = Json.CreateValueOutput(reader, HttpLimits.MaximumResponseBytes);
+        try {
+            var codec = new ToolReplyJsonCodec(reader, output);
+            var bytes = try codec.Encode(ToolReply("2.0", id, result), false, token);
+            var headers = Dictionary<string,string>.Empty();
+            return Result<HttpResponse?,string>.Success(HttpResponse(200, "application/json", bytes, headers));
+        } finally {
+            Json.ReleaseValueOutput(output);
+        }
+    }
+}

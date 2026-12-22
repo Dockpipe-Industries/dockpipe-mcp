@@ -1,0 +1,11 @@
+// Copyright DockPipe contributors. SPDX-License-Identifier: Apache-2.0
+module Dockpipe.Mcp.Host;
+
+import PipeLang.Json;
+
+/// <summary>Supplies a string ID of controlled length to exercise bounded responses.</summary>
+public json(snake_case) Record ProbeRequest {
+    public string Jsonrpc;
+    public string Method;
+    public string Id;
+}

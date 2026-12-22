@@ -1,0 +1,60 @@
+// Copyright DockPipe contributors. SPDX-License-Identifier: Apache-2.0
+module Dockpipe.Mcp.Host;
+
+import PipeLang.Native;
+import PipeLang.Networking;
+import PipeLang.Tls;
+import PipeServe.Hosting.Native;
+
+/// <summary>Owns the lifetime of a loopback MCP listener using PipeServe mutual TLS.</summary>
+public Class McpHost {
+    private const int Loopback = 2130706433;
+    private const int MaximumPemBytes = 262144;
+
+    /// <summary>Validates the listener identity, announces the bound port and serves requests until shutdown.</summary>
+    /// <param name="cancellation">Requests shutdown and releases the listener on exit.</param>
+    /// <returns>Success on orderly shutdown or a failure if configuration, binding or readiness fails.</returns>
+    public static async Task<Result<void,string>> Run(CancellationToken cancellation) {
+        var certificateFile = try await HostSettings.Required("DOCKPIPE_MCP_HOST_CERTIFICATE", cancellation);
+        var keyFile = try await HostSettings.Required("DOCKPIPE_MCP_HOST_KEY", cancellation);
+        var trustFile = try await HostSettings.Required("DOCKPIPE_MCP_HOST_CLIENT_CA", cancellation);
+        var fingerprint = try await HostSettings.Required("DOCKPIPE_MCP_HOST_CLIENT_FINGERPRINT", cancellation);
+        var runtime = try await HostSettings.Required("DOCKPIPE_MCP_HOST_RUNTIME_PORT", cancellation);
+        var listenerSetting = try await HostSettings.Required("DOCKPIPE_MCP_HOST_LISTENER_PORT", cancellation);
+        int runtimePort = try HostSettings.Port(runtime, false);
+        int listenerPort = try HostSettings.Port(listenerSetting, true);
+
+        var certificate = try File.ReadBytes(certificateFile, MaximumPemBytes, cancellation);
+        var key = try File.ReadBytes(keyFile, MaximumPemBytes, cancellation);
+        var trust = try File.ReadBytes(trustFile, MaximumPemBytes, cancellation);
+        var credentials = TlsCredentials(trust, certificate, key);
+        var caller = try await CallerCredential.Load(cancellation);
+        var builtins = try await CoreTools.Load(cancellation);
+        var application = new McpApplication(runtimePort, caller, builtins);
+
+        var listener = try await TlsHost.OpenAsync(
+            Loopback, listenerPort, credentials, TlsKeyExchange.Compatible, application, [fingerprint], cancellation);
+        try {
+            application.SetListenerPort(listener.Port());
+            string url = "https://127.0.0.1:" + string.FromInt(listener.Port()) + "\n";
+            var packet = NativePacket(0, ByteBuffer.FromUtf8(url));
+            var ready = await Native.CallAsync("write_stdout", packet, 0, cancellation);
+            if (ready.IsCancelled)
+                return Result<void,string>.Success();
+            if (!ready.IsSuccess)
+                return Result<void,string>.Failure("could not publish MCP listener readiness");
+
+            while (!cancellation.IsCancellationRequested) {
+                var request = await listener.ProcessNext(cancellation);
+                if (request.IsCancelled)
+                    return Result<void,string>.Success();
+            }
+        } finally {
+            var closed = listener.Close();
+            if (!closed.IsSuccess)
+                throw Error("MCP listener cleanup failed");
+        }
+
+        return Result<void,string>.Success();
+    }
+}

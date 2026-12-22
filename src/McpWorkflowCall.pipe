@@ -1,5 +1,6 @@
 module Dockpipe.Mcp.Http;
 
+/// <summary>Holds one decoded call and its original request ID without granting access to the resource.</summary>
 public Record McpWorkflowCall {
     public Operation operation = Operation.Unknown;
     public string resource = "";

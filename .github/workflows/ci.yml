@@ -17,6 +17,58 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  source-policy:
+    name: PipeLang source policy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Require PipeLang and preserve only frozen compatibility files
+        shell: bash
+        run: |
+          set -euo pipefail
+          git ls-tree -rz HEAD > "$RUNNER_TEMP/tree"
+          inventory="$RUNNER_TEMP/legacy-sources"
+          : > "$inventory"
+
+          while IFS= read -r -d '' entry; do
+            path=${entry#*$'\t'}
+            if [[ "$path" == *[[:cntrl:]]* ]]; then
+              echo 'Control characters in tracked filenames are prohibited' >&2
+              exit 1
+            fi
+
+            if [[ "$entry" == "100644 blob "* ]]; then
+              case "$path" in
+                tooling/native-source.lock|*.pipe|*.md|*.json|*.yaml|*.yml|LICENSE|.gitignore|.github/legacy-sources.txt)
+                  continue
+                  ;;
+              esac
+            fi
+            printf '%s\n' "$entry" >> "$inventory"
+          done < "$RUNNER_TEMP/tree"
+
+          diff -u .github/legacy-sources.txt "$inventory"
+
+          # The first policy change establishes the inventory. Later changes
+          # can remove entries, including the last one, but cannot replace them.
+          parent=$(git rev-parse --verify HEAD^1)
+          baseline=.github/legacy-sources.txt
+          if git cat-file -e "$parent:$baseline" 2>/dev/null; then
+            git show "$parent:$baseline" > "$RUNNER_TEMP/previous-sources"
+            LC_ALL=C sort "$RUNNER_TEMP/previous-sources" > "$RUNNER_TEMP/previous-sorted"
+            LC_ALL=C sort "$inventory" > "$RUNNER_TEMP/current-sorted"
+            LC_ALL=C comm -13 "$RUNNER_TEMP/previous-sorted" "$RUNNER_TEMP/current-sorted" > "$RUNNER_TEMP/additions"
+            if [[ -s "$RUNNER_TEMP/additions" ]]; then
+              echo 'New or modified compatibility sources are prohibited' >&2
+              cat "$RUNNER_TEMP/additions" >&2
+              exit 1
+            fi
+          fi
+
   scope:
     runs-on: ubuntu-24.04
     timeout-minutes: 6
@@ -63,17 +115,9 @@ jobs:
             [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
             printf '%s=%s\n' "$1" "$revision" >> "$GITHUB_OUTPUT"
           }
-          emit_pin pipelang PIPELANG
           emit_pin pipeserve PIPESERVE
-          emit_pin replay_pipelang REPLAY_PIPELANG
-          emit_pin replay_pipeserve REPLAY_PIPESERVE
+          emit_pin pipelang PIPELANG
           emit_pin dockpipe_runtime DOCKPIPE_RUNTIME
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          repository: Dockpipe-Industries/pipelang
-          ref: ${{ steps.pins.outputs.pipelang }}
-          path: .ci-pipelang
-          persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: Dockpipe-Industries/pipeserve
@@ -84,15 +128,8 @@ jobs:
         if: matrix.runner == 'ubuntu-24.04'
         with:
           repository: Dockpipe-Industries/pipelang
-          ref: ${{ steps.pins.outputs.replay_pipelang }}
-          path: .ci-replay-pipelang
-          persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        if: matrix.runner == 'ubuntu-24.04'
-        with:
-          repository: Dockpipe-Industries/pipeserve
-          ref: ${{ steps.pins.outputs.replay_pipeserve }}
-          path: .ci-replay-pipeserve
+          ref: ${{ steps.pins.outputs.pipelang }}
+          path: .ci-pipelang
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: matrix.runner == 'ubuntu-24.04'
@@ -180,16 +217,18 @@ jobs:
   quality:
     name: DockPipe MCP quality gate
     if: always()
-    needs: [scope, native]
+    needs: [scope, native, source-policy]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
       - name: Require the selected qualification
         env:
+          POLICY: ${{ needs.source-policy.result }}
           SCOPE: ${{ needs.scope.result }}
           FULL: ${{ needs.scope.outputs.full }}
           NATIVE: ${{ needs.native.result }}
         run: |
+          test "$POLICY" = success
           test "$SCOPE" = success
           case "$FULL:$NATIVE" in
             true:success|false:skipped) ;;

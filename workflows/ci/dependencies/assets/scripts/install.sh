@@ -16,21 +16,10 @@ run_dependency_workflow() (
 read_pin() {
     sed -n "s/^$1=//p" tooling/native-source.lock
 }
-test "$(git -C .ci-pipelang rev-parse HEAD)" = "$(read_pin PIPELANG)"
 test "$(git -C .ci-pipeserve rev-parse HEAD)" = "$(read_pin PIPESERVE)"
 
 proof=${PIPELANG_SHARED_SDK_PROOF:-$RUNNER_TEMP/pipelang-native}
-case "${PIPELANG_DEV_SDK_MODE:-prebuilt}" in
-    prebuilt)
-        sh "$root/workflows/ci/dependencies/assets/scripts/restore-sdk.sh" "$proof"
-        ;;
-    source)
-        test -z "${PIPELANG_SHARED_SDK_PROOF:-}"
-        export PIPELANG_NATIVE_TOOLCHAIN_PROOF="$proof"
-        run_dependency_workflow "$root/.ci-pipelang"
-        ;;
-    *) echo 'Choose source or prebuilt for the PipeLang SDK' >&2; exit 1 ;;
-esac
+sh "$root/workflows/ci/dependencies/assets/scripts/restore-sdk.sh" "$proof"
 
 sdk="$proof/sdk"
 export PIPE_SERVE_SDK_PREFIX="$sdk"

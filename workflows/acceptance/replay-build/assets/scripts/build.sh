@@ -1,37 +1,36 @@
 #!/bin/sh
 set -eu
 
-: "${DOCKPIPE_BIN:?Select the pinned DockPipe executable}"
+: "${PIPESERVE_PREFIX:?Select the installed PipeServe package}"
+: "${PIPELANG_SDK_PREFIX:?Select the installed PipeLang release SDK}"
 : "${RUNNER_TEMP:?Select the replay build directory}"
 : "${GITHUB_ENV:?Select the CI environment output file}"
 
 root=$PWD
-pipelang="$root/.ci-replay-pipelang"
-pipeserve="$root/.ci-replay-pipeserve"
+pipelang="$root/.ci-pipelang"
+pipeserve="$root/.ci-pipeserve"
 fixtures="$root/workflows/acceptance"
 work=$(mktemp -d "$RUNNER_TEMP/mcp-replay.XXXXXXXX")
 bundle="$work/bundle"
 mkdir "$bundle"
 
 digest() {
-    sha256sum "$1" | cut -d ' ' -f 1
+    checksum=$(sha256sum "$1") || return 1
+    printf '%s\n' "${checksum%% *}"
 }
 
 pin() {
     sed -n "s/^$1=//p" "$root/tooling/native-source.lock"
 }
 
-test "$(git -C "$pipelang" rev-parse HEAD)" = "$(pin REPLAY_PIPELANG)"
-test "$(git -C "$pipeserve" rev-parse HEAD)" = "$(pin REPLAY_PIPESERVE)"
+test "$(git -C "$pipelang" rev-parse HEAD)" = "$(pin PIPELANG)"
+test "$(git -C "$pipeserve" rev-parse HEAD)" = "$(pin PIPESERVE)"
 
-export PIPELANG_NATIVE_TOOLCHAIN_PROOF="$work/pipelang"
-(
-    unset DOCKPIPE_REPO_ROOT DOCKPIPE_WORKDIR DOCKPIPE_SOURCE_ROOT
-    cd "$pipelang"
-    "$DOCKPIPE_BIN" --workdir "$pipelang" --workflow-file "$pipelang/workflows/build/config.yml"
-)
+sdk=$PIPELANG_SDK_PREFIX
+test "$sdk" = "$(dirname "$sdk")/sdk"
+sh "$root/workflows/ci/dependencies/assets/scripts/restore-sdk.sh" "$(dirname "$sdk")"
+command -v c++ > "$work/compiler"
 
-sdk="$PIPELANG_NATIVE_TOOLCHAIN_PROOF/sdk"
 sdk_manifest="$sdk/share/pipelang-model/sdk-manifest.json"
 sdk_pin=$(digest "$sdk_manifest")
 link="$work/link"
@@ -39,7 +38,7 @@ llc=$(command -v llc)
 native_application="$sdk/share/pipelang-model/native-application"
 bash "$pipelang/workflows/native.debug/assets/scripts/stage-runtime-sdk.sh" \
     "$native_application/pipelang-objectc" "$native_application/libpipelang_native_app_runtime.a" \
-    "$link" "$PIPELANG_NATIVE_TOOLCHAIN_PROOF/build/native-app-runtime-compiler" "$sdk/bin/pipelang-sdk-tool"
+    "$link" "$work/compiler" "$sdk/bin/pipelang-sdk-tool"
 link_pin=$(cat "$link/link-sdk.sha256")
 
 export PIPELANG_TLS_OPENSSL_ARCHIVE="$work/openssl-3.5.10.tar.gz"
@@ -47,15 +46,18 @@ curl --fail --show-error --silent --location --retry 3 \
     https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz \
     --output "$PIPELANG_TLS_OPENSSL_ARCHIVE"
 export PIPELANG_TLS_NATIVE_RUNNER="$sdk/bin/pipelang-contained"
-export PIPELANG_TLS_RUNNER_SHA256="$(digest "$PIPELANG_TLS_NATIVE_RUNNER")"
+PIPELANG_TLS_RUNNER_SHA256="$(digest "$PIPELANG_TLS_NATIVE_RUNNER")"
+export PIPELANG_TLS_RUNNER_SHA256
 export PIPELANG_TLS_PROVIDER_PROOF="$work/openssl"
 (
     cd "$pipelang"
     bash workflows/tls.stream/assets/scripts/static-provider.sh
 )
 export PIPELANG_TLS_OPENSSL_ROOT="$PIPELANG_TLS_PROVIDER_PROOF/install"
-export PIPELANG_TLS_OPENSSL_SSL_SHA256="$(digest "$PIPELANG_TLS_OPENSSL_ROOT/lib/libssl.a")"
-export PIPELANG_TLS_OPENSSL_CRYPTO_SHA256="$(digest "$PIPELANG_TLS_OPENSSL_ROOT/lib/libcrypto.a")"
+PIPELANG_TLS_OPENSSL_SSL_SHA256="$(digest "$PIPELANG_TLS_OPENSSL_ROOT/lib/libssl.a")"
+export PIPELANG_TLS_OPENSSL_SSL_SHA256
+PIPELANG_TLS_OPENSSL_CRYPTO_SHA256="$(digest "$PIPELANG_TLS_OPENSSL_ROOT/lib/libcrypto.a")"
+export PIPELANG_TLS_OPENSSL_CRYPTO_SHA256
 export PIPELANG_TLS_SDK_PREFIX="$sdk"
 export PIPELANG_TLS_SDK_SHA256="$sdk_pin"
 export PIPELANG_TLS_LLC="$llc"
@@ -82,7 +84,7 @@ timeout --kill-after=5s 150s "$sdk/bin/pipelang" build --project-root "$work/dri
     --link-sdk "$link" --link-sdk-sha256 "$link_pin" --llc "$llc" --linker /usr/bin/ld \
     --target linux-x64 --profile release --entry PipeServe.Build.McpReplayEntry.Run --output "$driver"
 
-printf '%s\n' rustls-inputs "$pipelang" "$(pin REPLAY_PIPELANG)" "$(command -v rustup)" \
+printf '%s\n' rustls-inputs "$pipelang" "$(pin PIPELANG)" "$(command -v rustup)" \
     https://github.com/rustls/rustls-ffi/releases/download/v0.15.7/rustls-ffi-x86_64-linux-gnu.zip \
     "$work/provider-inputs" > "$work/crypto-provider.conf"
 timeout --kill-after=5s 900s "$driver" config "$work/crypto-provider.conf"
@@ -132,9 +134,7 @@ write_config() {
         /usr/bin/openssl OpenSSL "$provider" "$provider_pin" "$output" "$@"
 }
 
-write_config install "$pipeserve" "$work/client" > "$work/client.conf"
-timeout --kill-after=5s 420s "$driver" config "$work/client.conf"
-write_config mcp-build "$project" "$bundle/fixtures" "$work/client" "$crypto_library" \
+write_config mcp-build "$project" "$bundle/fixtures" "$PIPESERVE_PREFIX" "$crypto_library" \
     "$(digest "$crypto_library/library.json")" "$crypto_dependencies" "$(digest "$crypto_dependencies")" \
     > "$work/replay.conf"
 timeout --kill-after=5s 240s "$driver" config "$work/replay.conf"

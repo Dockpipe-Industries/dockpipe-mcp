@@ -1,0 +1,91 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpFixture;
+
+import PipeLang.Crypto;
+import PipeLang.Processes;
+import PipeServe.McpFixtureSupport;
+
+/// <summary>Stages bounded package fragments and verifies their complete digest before starting the catalog.</summary>
+public Class CatalogArchive {
+    private const int BlockBytes = 524288;
+    private const int MaximumBytes = 16777216;
+
+    /// <summary>Captures the exact bytes served by the fixture, including a partial final block.</summary>
+    /// <param name="archive">Absolute workflow archive path selected by the replay driver.</param>
+    /// <param name="expected">SHA-256 of the selected package.</param>
+    /// <param name="directory">Private staging directory removed when the fixture exits.</param>
+    /// <param name="token">Cancels capture and hashing before the catalog becomes visible.</param>
+    /// <returns>The verified package size in bytes.</returns>
+    public static Result<int,string> Stage(string archive,
+        string expected,
+        string directory,
+        CancellationToken token) {
+        var opened = Sha256.Begin(MaximumBytes, token);
+        if (opened.IsCancelled)
+            return Result<int,string>.Cancelled(opened.Error.code);
+        if (opened.IsFailure)
+            return Result<int,string>.Failure(opened.Error.code);
+
+        var hash = opened.Value;
+        var captured = Capture(archive, directory, hash, token);
+        if (!captured.IsSuccess) {
+            var released = hash.Abort();
+            return captured;
+        }
+
+        var digest = hash.Finish(token);
+        if (digest.IsCancelled)
+            return Result<int,string>.Cancelled(digest.Error.code);
+        if (digest.IsFailure)
+            return Result<int,string>.Failure(digest.Error.code);
+        if (FixtureDigest.Hex(digest.Value) != expected)
+            return Result<int,string>.Failure("MCP workflow archive failed its SHA-256 pin");
+
+        return captured;
+    }
+
+    /// <summary>Reads one block per child process. A final read at the cap distinguishes exact fit from overflow.</summary>
+    private static Result<int,string> Capture(string archive,
+        string directory,
+        Sha256 hash,
+        CancellationToken token) {
+        int size = 0;
+        int index = 0;
+
+        while (size <= MaximumBytes) {
+            var block = Process.Run("/usr/bin/dd", [
+                "if=" + archive, "bs=" + string.FromInt(BlockBytes), "skip=" + string.FromInt(index),
+                "count=1", "iflag=fullblock,nofollow,nonblock", "status=none"
+            ], directory, 5000, BlockBytes, 4096, token);
+            if (block.outcome == ProcessOutcome.Cancelled)
+                return Result<int,string>.Cancelled("Workflow archive capture cancelled");
+            if (block.outcome != ProcessOutcome.Exited || block.exitCode != 0 || block.cleanupError != 0 ||
+                block.stdoutTruncated)
+                return Result<int,string>.Failure("Could not capture workflow archive block");
+
+            var bytes = block.stdout;
+            if (bytes.Length == 0)
+                break;
+            if (bytes.Length > MaximumBytes - size)
+                return Result<int,string>.Failure("Workflow archive exceeds the 16 MiB catalog limit");
+
+            var updated = hash.Update(bytes, token);
+            if (updated.IsCancelled)
+                return Result<int,string>.Cancelled(updated.Error.code);
+            if (updated.IsFailure)
+                return Result<int,string>.Failure(updated.Error.code);
+
+            string path = directory + "/archive-" + string.FromInt(size);
+            try File.WriteBytesAtomic(path, bytes, BlockBytes, token);
+            size = size + bytes.Length;
+            index = index + 1;
+            if (bytes.Length < BlockBytes)
+                break;
+        }
+
+        if (size == 0)
+            return Result<int,string>.Failure("Workflow archive is empty");
+
+        return Result<int,string>.Success(size);
+    }
+}

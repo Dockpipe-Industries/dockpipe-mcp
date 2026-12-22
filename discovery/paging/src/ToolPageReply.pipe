@@ -1,0 +1,11 @@
+// Copyright DockPipe contributors. SPDX-License-Identifier: Apache-2.0
+module Dockpipe.Mcp.Host;
+
+import PipeLang.Json;
+
+/// <summary>Preserves the original JSON-RPC ID and the bounded tools result.</summary>
+public json(snake_case) Record ToolPageReply {
+    public string Jsonrpc;
+    public JsonNode Id;
+    public ToolPage Result;
+}

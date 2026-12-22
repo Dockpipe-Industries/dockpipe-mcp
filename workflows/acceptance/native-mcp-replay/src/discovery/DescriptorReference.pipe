@@ -1,0 +1,207 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpReplay;
+
+import PipeLang.Json;
+
+/// <summary>Checks the full-profile MCP inventory against independently recorded runtime and built-in descriptors.</summary>
+public Class DescriptorReference {
+    // Keep the fixture within the same 256 KiB limit as the runtime registry.
+    public const int MaximumBytes = 262144;
+    private const int MaximumPageBytes = 65536;
+    private JsonReader reader;
+
+    /// <summary>Uses one reader for the reference and each discovery page.</summary>
+    /// <param name="reader">Caller-owned reader that must outlive all borrowed nodes.</param>
+    public DescriptorReference(JsonReader reader) {
+        this.reader = reader;
+    }
+
+    /// <summary>Loads the reviewed reference into a caller-owned document.</summary>
+    /// <param name="document">Open document reserved for the reference.</param>
+    /// <param name="referencePath">Path to the reviewed tool descriptors.</param>
+    /// <param name="token">Cancels reading or parsing the reference.</param>
+    /// <returns>The borrowed inventory node, cancellation or a reference error.</returns>
+    public Result<JsonNode,string> Load(int document,
+        string referencePath,
+        CancellationToken token) {
+        var bytes = try File.ReadBytes(referencePath, MaximumBytes, token);
+        try reader.AppendDocument(document, bytes);
+        var inventory = try reader.CompleteDocument(document, token);
+
+        if (try reader.Kind(inventory) != JsonKind.Object)
+            return Result<JsonNode,string>.Failure("Expected a discovery reference keyed by tool name");
+
+        return Result<JsonNode,string>.Success(inventory);
+    }
+
+    /// <summary>Checks every field of one tool while both backing documents are still open.</summary>
+    /// <param name="inventory">Open reference inventory.</param>
+    /// <param name="name">Tool name used to find the expected descriptor.</param>
+    /// <param name="actual">Descriptor borrowed from the current page.</param>
+    /// <param name="token">Cancels descriptor comparison.</param>
+    /// <returns>Success for an exact match, cancellation or a descriptor error.</returns>
+    public Result<void,string> Check(JsonNode inventory,
+        string name,
+        JsonNode actual,
+        CancellationToken token) {
+        var expected = try reader.FindMember(inventory, name);
+        if (!expected.HasValue)
+            return Result<void,string>.Failure(name + " expected <absent>, actual tool added");
+
+        // Compare canonical forms before walking individual fields to explain a difference.
+        var options = new JsonRenderOptions { maximumBytes = MaximumBytes, ascii = true };
+        var wanted = try Json.RenderValue(reader, expected.Value, options, token);
+        var pageOptions = new JsonRenderOptions { maximumBytes = MaximumPageBytes, ascii = true };
+        var observed = try Json.RenderValue(reader, actual, pageOptions, token);
+        try VerifyRendering(actual, observed, pageOptions, token);
+
+
+        if (wanted == observed)
+            return Result<void,string>.Success();
+
+        try Compare(name, expected.Value, actual, token);
+        return Result<void,string>.Failure(name + " differed in its canonical representation");
+    }
+
+    /// <summary>Reports the first reference tool omitted from all pages.</summary>
+    /// <param name="inventory">Open reference inventory.</param>
+    /// <param name="names">Unique names accumulated across the session.</param>
+    /// <param name="token">Cancels the completeness check.</param>
+    /// <returns>Success when every expected tool was seen, cancellation or an omission error.</returns>
+    public Result<void,string> CheckComplete(JsonNode inventory,
+        HashSet<string> names,
+        CancellationToken token) {
+        int count = try reader.Count(inventory);
+
+        for (int index = 0; index < count; index = index + 1) {
+            if (token.IsCancellationRequested)
+                return Result<void,string>.Cancelled("Inventory comparison cancelled");
+
+            string name = try MemberName(try reader.At(inventory, index));
+            if (!names.Contains(name))
+                return Result<void,string>.Failure(name + " expected tool, actual <absent>");
+        }
+
+        return Result<void,string>.Success();
+    }
+
+    private Result<void,string> VerifyRendering(JsonNode descriptor,
+        ByteBuffer canonical,
+        JsonRenderOptions options,
+        CancellationToken token) {
+        var rejected = Json.RenderValue(reader, descriptor, new JsonRenderOptions { maximumBytes = 1 }, token);
+        if (rejected.IsCancelled)
+            return Result<void,string>.Cancelled(rejected.Error);
+        if (!rejected.IsFailure || rejected.Error != "json.render.byte_limit")
+            return Result<void,string>.Failure("Descriptor renderer exceeded its output limit");
+
+        var json = new ReplayJson(reader);
+        int document = try reader.BeginDocument(new JsonReadLimits { inputBytes = MaximumPageBytes });
+
+        try {
+            var restored = try json.Read(document, canonical, token);
+            var rendered = try Json.RenderValue(reader, restored, options, token);
+            if (rendered != canonical)
+                return Result<void,string>.Failure("Descriptor rendering changed across JSON roundtrip");
+
+            return Result<void,string>.Success();
+        } finally {
+            json.Close(document);
+        }
+    }
+
+    private Result<string,string> MemberName(JsonNode member) {
+        var bytes = try reader.NameSlice(member, 0, try reader.NameLength(member));
+        return Result<string,string>.Success(bytes.DecodeUtf8());
+    }
+
+    // The JSON reader bounds nesting before comparison. Object order is immaterial.
+    private Result<void,string> Compare(string path,
+        JsonNode expected,
+        JsonNode actual,
+        CancellationToken token) {
+        if (token.IsCancellationRequested)
+            return Result<void,string>.Cancelled("Descriptor comparison cancelled");
+
+        var kind = try reader.Kind(expected);
+        if (kind == try reader.Kind(actual)) {
+            if (kind == JsonKind.Object)
+                return ObjectFields(path, expected, actual, token);
+
+            if (kind == JsonKind.Array)
+                return ArrayItems(path, expected, actual, token);
+        }
+
+        string wanted = try Describe(expected, token);
+        string observed = try Describe(actual, token);
+        if (wanted != observed)
+            return Result<void,string>.Failure(path + " expected " + wanted + ", actual " + observed);
+
+        return Result<void,string>.Success();
+    }
+
+    private Result<void,string> ObjectFields(string path,
+        JsonNode expected,
+        JsonNode actual,
+        CancellationToken token) {
+        int fields = try reader.Count(expected);
+
+        for (int index = 0; index < fields; index = index + 1) {
+            var member = try reader.At(expected, index);
+            string key = try MemberName(member);
+            string field = path + "." + key;
+            var found = try reader.FindMember(actual, key);
+
+            if (!found.HasValue)
+                return Result<void,string>.Failure(field + " expected " + (try Describe(member, token)) + ", actual <absent>");
+
+            try Compare(field, member, found.Value, token);
+        }
+
+        int observed = try reader.Count(actual);
+        if (observed > fields) {
+            for (int extra = 0; extra < observed; extra = extra + 1) {
+                var added = try reader.At(actual, extra);
+                string label = try MemberName(added);
+                var original = try reader.FindMember(expected, label);
+
+                if (!original.HasValue)
+                    return Result<void,string>.Failure(path + "." + label + " expected <absent>, actual " + (try Describe(added, token)));
+            }
+        }
+
+        return Result<void,string>.Success();
+    }
+
+    private Result<void,string> ArrayItems(string path,
+        JsonNode expected,
+        JsonNode actual,
+        CancellationToken token) {
+        int wanted = try reader.Count(expected);
+        int observed = try reader.Count(actual);
+
+        if (wanted != observed)
+            return Result<void,string>.Failure(path + ".length expected " + string.FromInt(wanted) + ", actual " + string.FromInt(observed));
+
+        for (int index = 0; index < wanted; index = index + 1) {
+            string item = path + "[" + string.FromInt(index) + "]";
+            try Compare(item, try reader.At(expected, index), try reader.At(actual, index), token);
+        }
+
+        return Result<void,string>.Success();
+    }
+
+    private Result<string,string> Describe(JsonNode value,
+        CancellationToken token) {
+        var kind = try reader.Kind(value);
+        if (kind == JsonKind.Object)
+            return Result<string,string>.Success("<object>");
+
+        if (kind == JsonKind.Array)
+            return Result<string,string>.Success("<array>");
+
+        var options = new JsonRenderOptions { maximumBytes = MaximumBytes, ascii = true };
+        var bytes = try Json.RenderValue(reader, value, options, token);
+        return Result<string,string>.Success(bytes.DecodeUtf8());
+    }
+}

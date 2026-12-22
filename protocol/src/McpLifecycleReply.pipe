@@ -1,0 +1,11 @@
+// Copyright DockPipe contributors. SPDX-License-Identifier: Apache-2.0
+module Dockpipe.Mcp.Host;
+
+import PipeLang.Json;
+
+/// <summary>Preserves a numeric or string correlation ID borrowed from the request document.</summary>
+public json(snake_case) Record McpLifecycleReply {
+    public string Jsonrpc;
+    public JsonNode Id;
+    public McpLifecycleResult Result;
+}

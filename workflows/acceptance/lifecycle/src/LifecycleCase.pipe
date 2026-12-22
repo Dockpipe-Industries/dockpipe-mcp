@@ -1,0 +1,17 @@
+// Copyright DockPipe contributors. SPDX-License-Identifier: Apache-2.0
+module Dockpipe.Mcp.Host;
+
+import PipeLang.Json;
+
+/// <summary>Stores exact request and response text, including malformed input and escaped JSON IDs.</summary>
+public json(snake_case) Record LifecycleCase {
+    public string Group;
+    public string Name;
+    public string Method;
+    public Dictionary<string,string> Headers;
+    public string Body;
+    public int Status;
+    public string ContentType;
+    public string Allow;
+    public string Reply;
+}

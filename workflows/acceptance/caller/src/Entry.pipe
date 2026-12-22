@@ -1,0 +1,60 @@
+// Copyright DockPipe contributors. SPDX-License-Identifier: Apache-2.0
+module Dockpipe.Mcp.Host;
+
+/// <summary>Exercises only the PipeLang verifier with synthetic inputs and no dispatch fallback.</summary>
+public Class Entry {
+    private const string Sample = "0123456789abcdef0123456789abcdef";
+
+    /// <summary>Checks configured limits, case, token syntax, mismatches and successful reuse.</summary>
+    /// <param name="arguments">Fixture mode selecting the expected configuration outcome.</param>
+    /// <param name="token">Cancels settings access, hashing and comparison.</param>
+    /// <returns>Zero when every decision agrees with the independent fixture.</returns>
+    public static async Task<Result<int,string>> Run(Array<string> arguments,
+        CancellationToken token) {
+        if (arguments.Length != 1)
+            return Result<int,string>.Failure("expected one caller fixture mode");
+
+        var loaded = await CallerCredential.Load(token);
+        if (arguments.At(0) == "invalid") {
+            if (!loaded.IsFailure)
+                return Result<int,string>.Failure("accepted invalid caller configuration");
+
+            return Result<int,string>.Success(0);
+        }
+
+        if (!loaded.IsSuccess)
+            return Result<int,string>.Failure("failed to load the test credential");
+
+        string expected = Sample;
+        if (arguments.At(0) == "maximum")
+            expected = Sample + Sample + Sample + Sample;
+        else if (arguments.At(0) != "minimum")
+            return Result<int,string>.Failure("unknown fixture mode");
+
+        var verifier = loaded.Value;
+        var exact = try await verifier.Authenticate("Bearer " + expected, token);
+        if (!exact)
+            return Result<int,string>.Failure("valid caller rejected");
+
+        Array<string> rejected = [
+            "bearer " + expected,
+            "Bearer  " + expected,
+            "Bearer 0123456789abcdef0123456789abcde",
+            "Bearer " + Sample + Sample + Sample + Sample + "X",
+            "Bearer 0123456789abcdef 123456789abcdef",
+            "Bearer X123456789abcdef0123456789abcdef",
+            "Bearer 0123456789abcdef0123456789abcdeX"
+        ];
+        foreach (string value in rejected) {
+            var allowed = try await verifier.Authenticate(value, token);
+            if (allowed)
+                return Result<int,string>.Failure("accepted a malformed or incorrect caller");
+        }
+
+        var recovered = try await verifier.Authenticate("Bearer " + expected, token);
+        if (!recovered)
+            return Result<int,string>.Failure("a rejected credential changed subsequent decisions");
+
+        return Result<int,string>.Success(0);
+    }
+}

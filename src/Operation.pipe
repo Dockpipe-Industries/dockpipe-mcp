@@ -1,5 +1,6 @@
 module Dockpipe.Mcp.Http;
 
+/// <summary>Identifies the DockPipe operation selected by a validated MCP tool call.</summary>
 public Enum Operation {
     Unknown, ListCapabilities, ReadCapability, InvokeCapability,
     ValidateWorkflow, ReadRevision, PlanWorkflow, EditDocument,

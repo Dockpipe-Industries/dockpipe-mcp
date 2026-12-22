@@ -1,0 +1,14 @@
+// Copyright DockPipe contributors. SPDX-License-Identifier: Apache-2.0
+module Dockpipe.Mcp.Host;
+
+import PipeLang.Json;
+
+/// <summary>Encodes the fields appropriate to initialization, ping or server discovery.</summary>
+public json(identity) Record McpLifecycleResult {
+    public string? ResultType json("resultType");
+    public McpResultMetadata? Metadata json("_meta");
+    public List<string>? Versions json("supportedVersions");
+    public string? Version json("protocolVersion");
+    public McpCapabilities? Capabilities json("capabilities");
+    public McpServerInfo? Server json("serverInfo");
+}

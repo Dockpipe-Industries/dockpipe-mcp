@@ -1,0 +1,13 @@
+// Copyright DockPipe contributors. SPDX-License-Identifier: Apache-2.0
+module Dockpipe.Mcp.Host;
+
+import PipeLang.Json;
+
+/// <summary>Carries the tool result while the SDK response document is open.</summary>
+public json(identity) Record ToolResult {
+    public string? ResultType json("resultType");
+    public McpResultMetadata? Metadata json("_meta");
+    public List<ToolContent> Content json("content");
+    public JsonNode? StructuredContent json("structuredContent");
+    public bool? IsError json("isError");
+}

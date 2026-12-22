@@ -5,8 +5,14 @@ import PipeLang.Json;
 import PipeLang.Processes;
 import PipeServe.Client;
 
+/// <summary>Runs one bounded replay operation against a fixture or a live MCP endpoint.</summary>
 public Class McpReplay {
-    public static Result<int,string> Run(Array<string> arguments, CancellationToken token) {
+    /// <summary>Selects a replay worker and releases its JSON reader on exit.</summary>
+    /// <param name="arguments">Operation name followed by the fixture inputs for that operation.</param>
+    /// <param name="token">Cancels transport, file access and child workers.</param>
+    /// <returns>The operation's expected count or status, cancellation or a contract failure.</returns>
+    public static Result<int,string> Run(Array<string> arguments,
+        CancellationToken token) {
 
         if (arguments.Length == 3 && arguments.At(0) == "decode")
             return ReplayBase64.RunFile(arguments.At(1), arguments.At(2), token);
@@ -31,6 +37,12 @@ public Class McpReplay {
         var service = Json.CreateReader();
         try {
             var proof = new McpReplay(service);
+            if (arguments.Length == 4 && arguments.At(0) == "check-endpoint") {
+                var endpoint = try proof.OpenSession(arguments, token);
+                try endpoint.VerifyEndpoint(token);
+                return Result<int,string>.Success(0);
+            }
+
             if (arguments.Length == 4 && arguments.At(0) == "connect") {
                 var connected = try proof.OpenSession(arguments, token);
                 try connected.Connect(token);
@@ -80,12 +92,8 @@ public Class McpReplay {
                 var session = try proof.OpenSession(arguments, token);
                 return session.FetchDiscoveryPage(arguments.At(4), arguments.At(5), arguments.At(6), token);
             }
-            if (arguments.Length == 5 && arguments.At(0) == "digests") {
-                var digest = new ReplayDigest(service);
-                return digest.CheckBatch(arguments.At(1), arguments.At(2), arguments.At(3), arguments.At(4), token);
-            }
             if (arguments.Length != 7 || arguments.At(0) != "inventory")
-                return Result<int,string>.Failure("expected inventory, adapter origin, bearer file, credentials, digest map, scratch root and replay executable");
+                return Result<int,string>.Failure("expected inventory, adapter origin, bearer file, credentials, descriptor reference, scratch root and replay executable");
 
             string workspace = try Workspace.Create(arguments.At(5), token);
             var result = Result<int,string>.Failure("inventory did not run");

@@ -6,21 +6,33 @@ import PipeServe.McpFixtureSupport;
 import PipeLang.Networking;
 import PipeLang.Processes;
 
+/// <summary>Installs a verified workflow package from a private loopback TLS catalog.</summary>
 public Class FixtureCatalog {
     private const string Filename = "dockpipe-workflow-dockpipe-mcp-0.1.0.tar.gz";
-    private const int MaximumArchiveBytes = 1048576;
 
-    public static Result<void,string> Install(string runtime, string peer, string archive, string expected,
-                                               string directory, string credentials, string consumer, string globalRoot,
-                                               CancellationToken token) {
-        var content = try File.ReadBytes(archive, MaximumArchiveBytes, token);
-        string digest = try FixtureDigest.Hash(content, token);
-        if (digest != expected)
-            return Result<void,string>.Failure("MCP workflow archive failed its SHA-256 pin");
-
-        try File.WriteBytesAtomic(directory + "/" + Filename, content, MaximumArchiveBytes, token);
+    /// <summary>Stages the pinned package, runs the isolated installer and reaps the temporary catalog.</summary>
+    /// <param name="runtime">DockPipe executable used to install the package.</param>
+    /// <param name="peer">Executable serving the temporary TLS catalog.</param>
+    /// <param name="archive">Source package archive.</param>
+    /// <param name="expected">Reviewed SHA-256 digest of the archive.</param>
+    /// <param name="directory">Private directory for the staged catalog and peer process.</param>
+    /// <param name="credentials">Directory containing the TLS fixture credentials.</param>
+    /// <param name="consumer">Consumer project directory for the installation.</param>
+    /// <param name="globalRoot">Isolated DockPipe package store for this replay.</param>
+    /// <param name="token">Cancels staging, peer startup or installation.</param>
+    /// <returns>The installation outcome after the peer has stopped.</returns>
+    public static Result<void,string> Install(string runtime,
+        string peer,
+        string archive,
+        string expected,
+        string directory,
+        string credentials,
+        string consumer,
+        string globalRoot,
+        CancellationToken token) {
+        int size = try CatalogArchive.Stage(archive, expected, directory, token);
         var workflows = List<CatalogWorkflow>.Empty();
-        workflows.Add(CatalogWorkflow("dockpipe-mcp", "0.1.0", Filename, digest, content.Length));
+        workflows.Add(CatalogWorkflow("dockpipe-mcp", "0.1.0", Filename, expected, size));
         var manifest = CatalogManifest(1, CatalogPackages(workflows));
         var service = Json.CreateReader();
         var output = Json.CreateValueOutput(service, 4096);
@@ -33,7 +45,8 @@ public Class FixtureCatalog {
             Json.ReleaseReader(service);
         }
 
-        var startup = Process.Start(peer, [directory, credentials, Filename], directory, ["PATH=/usr/bin:/bin"], 4096, token);
+        Array<string> arguments = [directory, credentials, Filename, string.FromInt(size)];
+        var startup = Process.Start(peer, arguments, directory, ["PATH=/usr/bin:/bin"], 4096, token);
         if (startup.outcome == ManagedProcessOutcome.Cancelled)
             return Result<void,string>.Cancelled("TLS catalog launch cancelled");
         if (startup.outcome != ManagedProcessOutcome.Started)
@@ -44,7 +57,7 @@ public Class FixtureCatalog {
         bool exited = false;
         try {
             string port = try Ready(directory + "/port", directory, 5, token);
-            result = InstallFromPeer(runtime, port, credentials, consumer, globalRoot, digest, token);
+            result = InstallFromPeer(runtime, port, credentials, consumer, globalRoot, expected, token);
             if (result.IsSuccess) {
                 // The catalog publishes readiness to a file and leaves stdout empty.
                 // The SDK reports its natural exit through the unused stdout observation.
@@ -68,7 +81,16 @@ public Class FixtureCatalog {
         return result;
     }
 
-    public static Result<string,string> Ready(string path, string directory, int maximum, CancellationToken token) {
+    /// <summary>Polls a bounded readiness file for up to five seconds and honors cancellation.</summary>
+    /// <param name="path">File published by the peer.</param>
+    /// <param name="directory">Working directory for the polling delay.</param>
+    /// <param name="maximum">Maximum bytes accepted from the file.</param>
+    /// <param name="token">Cancels polling and the wait between attempts.</param>
+    /// <returns>Decoded readiness text, cancellation or a wait error.</returns>
+    public static Result<string,string> Ready(string path,
+        string directory,
+        int maximum,
+        CancellationToken token) {
         var deadline = Tcp.DeadlineAfter(5000);
         while (Tcp.DeadlineAfter(1).deadline < deadline.deadline) {
             var ready = File.ReadBytes(path, maximum, token);

@@ -1,0 +1,9 @@
+// Copyright DockPipe contributors. SPDX-License-Identifier: Apache-2.0
+module Dockpipe.Mcp.Host;
+
+import PipeLang.Json;
+
+/// <summary>Advertises tools without a list-change subscription.</summary>
+public json(snake_case) Record McpCapabilities {
+    public Dictionary<string,string> Tools;
+}

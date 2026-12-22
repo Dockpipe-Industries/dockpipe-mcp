@@ -1,0 +1,67 @@
+// Copyright DockPipe contributors. SPDX-License-Identifier: Apache-2.0
+module Dockpipe.Mcp.Host;
+
+/// <summary>Orders descriptor indices by UTF-8 name without copying their schemas.</summary>
+public Class ToolOrder {
+    /// <summary>Finds and merges ordered runs, normally one each for built-ins and runtime tools.</summary>
+    /// <param name="tools">Combined enabled descriptors from both inventories.</param>
+    /// <param name="token">Cancels ordering before a page is emitted.</param>
+    /// <returns>Indices in ascending ordinal name order.</returns>
+    public static Result<List<int>,string> Order(List<ListedTool> tools, CancellationToken token) {
+        var names = List<string>.Empty();
+        var order = List<int>.Empty();
+        for (int index = 0; index < tools.Count; index = index + 1) {
+            string name = tools.At(index).Name;
+            names.Add(name);
+            order.Add(index);
+        }
+
+        var runs = List<int>.Empty();
+        runs.Add(0);
+        for (int index = 1; index < names.Count; index = index + 1) {
+            if (string.Utf8Compare(names.At(index), names.At(index - 1)) < 0)
+                runs.Add(index);
+        }
+
+        while (runs.Count > 1) {
+            if (token.IsCancellationRequested)
+                return Result<List<int>,string>.Cancelled("Tool ordering cancelled");
+
+            var merged = List<int>.Empty();
+            var next = List<int>.Empty();
+            for (int run = 0; run < runs.Count; run = run + 2) {
+                int left = runs.At(run);
+                int middle = names.Count;
+                int end = names.Count;
+                if (run + 1 < runs.Count)
+                    middle = runs.At(run + 1);
+                if (run + 2 < runs.Count)
+                    end = runs.At(run + 2);
+
+                next.Add(left);
+                int right = middle;
+                while (left < middle || right < end) {
+                    bool takeRight = left == middle;
+                    if (left < middle && right < end) {
+                        string first = names.At(order.At(left));
+                        string second = names.At(order.At(right));
+                        takeRight = string.Utf8Compare(second, first) < 0;
+                    }
+
+                    if (takeRight) {
+                        merged.Add(order.At(right));
+                        right = right + 1;
+                    } else {
+                        merged.Add(order.At(left));
+                        left = left + 1;
+                    }
+                }
+            }
+
+            order = merged;
+            runs = next;
+        }
+
+        return Result<List<int>,string>.Success(order);
+    }
+}

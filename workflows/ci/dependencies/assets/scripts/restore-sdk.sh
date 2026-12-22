@@ -7,7 +7,7 @@ case "$proof" in
     /*) ;;
     *) echo 'Select an absolute SDK proof directory' >&2; exit 1 ;;
 esac
-lock=$(CDPATH= cd -- "$(dirname -- "$0")/../../../../.." && pwd)/tooling/native-source.lock
+lock=$(CDPATH='' cd -- "$(dirname -- "$0")/../../../../.." && pwd)/tooling/native-source.lock
 revision=$(sed -n 's/^PIPELANG=//p' "$lock")
 release_hash=$(sed -n 's/^PIPELANG_SDK_RELEASE_SHA256=//p' "$lock")
 printf '%s\n' "$revision" | grep -Ex '[0-9a-f]{40}' >/dev/null
@@ -18,7 +18,19 @@ case "$(uname -s):$(uname -m)" in
     Linux:aarch64) platform=linux-arm64 ;;
     *) echo 'The pinned dev SDK supports Linux x64 and ARM64' >&2; exit 1 ;;
 esac
-release_url="https://github.com/Dockpipe-Industries/pipelang/releases/download/sdk-dev-$revision"
+stage_asset() {
+    filename=$1
+    case "${PIPELANG_SDK_RELEASE_DIR:-}" in
+        "")
+            release_url="https://github.com/Dockpipe-Industries/pipelang/releases/download/sdk-dev-$revision"
+            curl --fail --silent --show-error --location --max-time 120 --retry 2 \
+                "$release_url/$filename" --output "$scratch/$filename"
+            ;;
+        /*) cp "$PIPELANG_SDK_RELEASE_DIR/$filename" "$scratch/$filename" ;;
+        *) echo 'Select an absolute SDK release directory' >&2; exit 1 ;;
+    esac
+}
+
 verify_checksum() {
     printf '%s\n' "$1" | grep -Ex '[0-9a-f]{64}' >/dev/null
     printf '%s  %s\n' "$1" "$2" | sha256sum --check --status
@@ -53,14 +65,12 @@ if [ -e "$proof" ]; then
 fi
 scratch=$(mktemp -d "$(dirname -- "$proof")/.pipelang-sdk.XXXXXXXX")
 trap 'rm -rf "$scratch"' EXIT HUP INT TERM
-curl --fail --silent --show-error --location --max-time 120 --retry 2 \
-    "$release_url/sdk-release.json" --output "$scratch/sdk-release.json"
+stage_asset sdk-release.json
 verify_release "$scratch"
 asset="pipelang-sdk-$platform.tar.gz"
 test "$(jq -er --arg platform "$platform" '.sdk[$platform].asset' "$manifest")" = "$asset"
 digest=$(jq -er --arg platform "$platform" '.sdk[$platform].sha256' "$manifest")
-curl --fail --silent --show-error --location --max-time 120 --retry 2 \
-    "$release_url/$asset" --output "$scratch/$asset"
+stage_asset "$asset"
 verify_checksum "$digest" "$scratch/$asset"
 tar -xzf "$scratch/$asset" -C "$scratch"
 rm "$scratch/$asset"

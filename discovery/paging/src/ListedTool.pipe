@@ -1,0 +1,12 @@
+// Copyright DockPipe contributors. SPDX-License-Identifier: Apache-2.0
+module Dockpipe.Mcp.Host;
+
+import PipeLang.Json;
+
+/// <summary>Maps runtime input schemas and the additional output schemas published by built-in tools.</summary>
+public json(snake_case) Record ListedTool {
+    public string Description;
+    public string Name;
+    public JsonNode InputSchema json("inputSchema");
+    public JsonNode? OutputSchema json("outputSchema");
+}

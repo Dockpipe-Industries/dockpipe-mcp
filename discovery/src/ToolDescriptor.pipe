@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: Apache-2.0
+module DockPipe.Mcp.Discovery;
+
+import PipeLang.Json;
+
+/// <summary>Maps an enabled runtime capability to the MCP tool wire contract.</summary>
+public json(snake_case) Record ToolDescriptor {
+    public string Description;
+    public string Name;
+    public JsonNode InputSchema json("inputSchema");
+}

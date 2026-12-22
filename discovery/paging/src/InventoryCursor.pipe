@@ -1,0 +1,79 @@
+// Copyright DockPipe contributors. SPDX-License-Identifier: Apache-2.0
+module Dockpipe.Mcp.Host;
+
+/// <summary>Binds a pagination offset to one registry response and its two optional feature families.</summary>
+public Class InventoryCursor {
+    public const string Version = "dockpipe-tools-v2:";
+
+    /// <summary>Formats binary SHA-256 bytes using the lowercase wire spelling.</summary>
+    /// <param name="digest">Raw digest from the installed hash provider.</param>
+    /// <returns>Two hexadecimal digits per byte, in order.</returns>
+    public static string Hex(ByteBuffer digest) {
+        string digits = "0123456789abcdef";
+        string text = "";
+        for (int index = 0; index < digest.Length; index = index + 1) {
+            int value = int.FromUInt32(digest.At(index));
+            text = text + string.Utf8Slice(digits, value / 16, 1);
+            text = text + string.Utf8Slice(digits, value % 16, 1);
+        }
+
+        return text;
+    }
+
+    /// <summary>Builds the common prefix for every page of this inventory.</summary>
+    /// <param name="digest">Hash of the unmodified REST registry bytes.</param>
+    /// <param name="commands">Whether the CLI family is visible.</param>
+    /// <param name="environment">Whether environment apply is visible.</param>
+    /// <returns>The complete prefix including the offset delimiter.</returns>
+    public static string Prefix(ByteBuffer digest, bool commands, bool environment) {
+        string flags = "0";
+        if (commands)
+            flags = "1";
+
+        if (environment)
+            flags = flags + "1";
+        else
+            flags = flags + "0";
+
+        return Version + Hex(digest) + flags + ":";
+    }
+
+    /// <summary>Validates prefix and unsigned decimal offset without wrapping large inputs.</summary>
+    /// <param name="cursor">An empty first-page cursor or the supplied continuation.</param>
+    /// <param name="prefix">Expected registry and feature identity.</param>
+    /// <returns>Zero for the first page, a nonnegative offset or minus one for a malformed or stale cursor.</returns>
+    public static int Offset(string cursor, string prefix) {
+        if (cursor == "")
+            return 0;
+
+        if (!string.StartsWith(cursor, prefix) || cursor == prefix)
+            return -1;
+
+        int offset = 0;
+        int significant = 0;
+        for (int index = string.Utf8Length(prefix); index < string.Utf8Length(cursor); index = index + 1) {
+            int digit = string.ByteAtOr(cursor, index, -1) - 48;
+            if (digit < 0 || digit > 9)
+                return -1;
+
+            if (digit != 0 || significant > 0)
+                significant = significant + 1;
+
+            if (significant > 20)
+                return -1;
+
+            // A bounded registry cannot contain more descriptors than input bytes.
+            if (offset <= 262144)
+                offset = offset * 10 + digit;
+        }
+
+        // The native cursor accepts exactly the unsigned 64-bit decimal range.
+        if (significant == 20) {
+            string digits = string.Utf8Slice(cursor, string.Utf8Length(cursor) - 20, 20);
+            if (string.Utf8Compare(digits, "18446744073709551615") > 0)
+                return -1;
+        }
+
+        return offset;
+    }
+}

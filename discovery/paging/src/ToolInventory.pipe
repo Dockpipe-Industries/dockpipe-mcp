@@ -1,0 +1,54 @@
+// Copyright DockPipe contributors. SPDX-License-Identifier: Apache-2.0
+module Dockpipe.Mcp.Host;
+
+import DockPipe.WorkflowApi;
+import PipeLang.Json;
+
+/// <summary>Joins reviewed MCP built-ins with runtime capabilities while their JSON documents are open.</summary>
+public Class ToolInventory {
+    private JsonReader reader;
+    private ListedToolJsonCodec codec;
+
+    /// <summary>Uses a shared reader for the registry and built-in descriptor documents.</summary>
+    /// <param name="reader">Document owner for all schemas.</param>
+    /// <param name="output">Matching service for generated codecs.</param>
+    public ToolInventory(JsonReader reader, JsonValueOutput output) {
+        this.reader = reader;
+        codec = new ListedToolJsonCodec(reader, output);
+    }
+
+    /// <summary>Returns the descriptors available to this caller, omitting unavailable optional families.</summary>
+    /// <param name="builtin">Root array from the verified built-in contract.</param>
+    /// <param name="inventory">Registry and route probes for the current caller.</param>
+    /// <param name="token">Cancels decoding and mapping.</param>
+    /// <returns>Borrowed descriptors valid until the caller closes either document.</returns>
+    public Result<List<ListedTool>,string> Collect(JsonNode builtin,
+        CapabilitySnapshot inventory,
+        CancellationToken token) {
+        if (try reader.Kind(builtin) != JsonKind.Array)
+            return Result<List<ListedTool>,string>.Failure("Invalid built-in inventory");
+
+        var tools = List<ListedTool>.Empty();
+        int count = try reader.Count(builtin);
+        for (int index = 0; index < count; index = index + 1) {
+            var item = try reader.At(builtin, index);
+            var tool = try codec.DecodeNode(item, true, token);
+            if (string.StartsWith(tool.Name, "dockpipe.cli.") && (!inventory.Commands.HasValue || !inventory.Commands.Value))
+                continue;
+            if (tool.Name == "dockpipe.environment.apply" && (!inventory.EnvironmentApply.HasValue || !inventory.EnvironmentApply.Value))
+                continue;
+
+            tools.Add(tool);
+        }
+
+        foreach (Capability capability in inventory.Capabilities) {
+            if (token.IsCancellationRequested)
+                return Result<List<ListedTool>,string>.Cancelled("Tool discovery cancelled");
+
+            if (capability.Name != "")
+                tools.Add(ListedTool(capability.Description, capability.Name, capability.InputSchema, null));
+        }
+
+        return Result<List<ListedTool>,string>.Success(tools);
+    }
+}
