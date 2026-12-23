@@ -2,6 +2,11 @@ name: dockpipe-mcp-provider-inputs
 description: Prepare the link SDK and run upstream TLS provider qualification.
 docker_preflight: false
 steps:
+  - id: verify-provider-source
+    kind: host
+    cwd: repo
+    cmd: >-
+      test "$(git -C .ci-pipelang-tls rev-parse HEAD)" = "$(sed -n 's/^PIPELANG_TLS=//p' tooling/native-source.lock)"
   - id: private-workspace
     kind: host
     cwd: repo
@@ -82,7 +87,7 @@ steps:
     kind: host
     cwd: repo
     cmd: >-
-      env -C "$PWD/.ci-pipelang" PIPELANG_TLS_NATIVE_RUNNER="$PIPELANG_SDK_PREFIX/bin/pipelang-contained"
+      env -C "$PWD/.ci-pipelang-tls" PIPELANG_TLS_NATIVE_RUNNER="$PIPELANG_SDK_PREFIX/bin/pipelang-contained"
       PIPELANG_TLS_RUNNER_SHA256="$(sha256sum < "$PIPELANG_SDK_PREFIX/bin/pipelang-contained" | cut -d' ' -f1)"
       PIPELANG_TLS_OPENSSL_ARCHIVE="$REPLAY_ROOT/openssl-3.5.10.tar.gz"
       PIPELANG_TLS_PROVIDER_PROOF="$REPLAY_ROOT/openssl"
@@ -91,12 +96,13 @@ steps:
     kind: host
     cwd: repo
     cmd: >-
-      env -C "$PWD/.ci-pipelang" PIPELANG_TLS_SDK_PREFIX="$PIPELANG_SDK_PREFIX"
+      env -C "$PWD/.ci-pipelang-tls" PIPELANG_TLS_SDK_PREFIX="$PIPELANG_SDK_PREFIX"
       PIPELANG_TLS_SDK_SHA256="$PIPELANG_SDK_MANIFEST_SHA256" PIPELANG_TLS_LLC=/usr/bin/llc
       PIPELANG_TLS_STREAM_PROOF="$REPLAY_ROOT/tls"
       PIPELANG_TLS_PROVIDER="$(printf '%s' "${MCP_PROVIDER:?}" | tr '[:upper:]' '[:lower:]')"
       PIPELANG_TLS_RUNNER_SHA256="$(sha256sum < "$PIPELANG_SDK_PREFIX/bin/pipelang-contained" | cut -d' ' -f1)"
       PIPELANG_TLS_OPENSSL_ROOT="$REPLAY_ROOT/openssl/install"
+      PIPELANG_TLS_OPENSSL_HEADERS_SHA256="$(sha256sum < "$REPLAY_ROOT/openssl/openssl-headers.sha256" | cut -d' ' -f1)"
       PIPELANG_TLS_OPENSSL_SSL_SHA256="$(sha256sum < "$REPLAY_ROOT/openssl/install/lib/libssl.a" | cut -d' ' -f1)"
       PIPELANG_TLS_OPENSSL_CRYPTO_SHA256="$(sha256sum < "$REPLAY_ROOT/openssl/install/lib/libcrypto.a" | cut -d' ' -f1)"
       PIPELANG_TLS_RUSTLS_LINKER=/usr/bin/ld.lld
