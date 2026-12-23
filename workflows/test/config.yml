@@ -1,45 +1,152 @@
 name: dockpipe-mcp-test
-description: Verify the native MCP and REST route contract.
+description: Check the staged host and independent route and REST contracts.
 docker_preflight: false
 steps:
+  - id: verify-application
+    kind: host
+    cwd: repo
+    cmd: env -C "${DOCKPIPE_MCP_BUILD_DIR:?}/native-bin" sha256sum --check --strict SHA256SUMS
   - id: record-application
     kind: host
     cwd: repo
     cmd: >-
-      env -C "${DOCKPIPE_MCP_BUILD_DIR:?}/native-bin"
-      sha256sum dockpipe-mcp dockpipe-mcp-native core-tools.v1.json
-      > "$DOCKPIPE_MCP_BUILD_DIR/tested-host.sha256"
-  - id: configure-contracts
-    kind: host
-    cwd: repo
-    cmd: >-
-      /usr/bin/cmake -S "$PWD" -B "$DOCKPIPE_MCP_BUILD_DIR"
-      -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DDOCKPIPE_MCP_BUILD_HOST=ON
-      -DCMAKE_SKIP_INSTALL_ALL_DEPENDENCY=ON
-      -DPIPELANG_SDK_PREFIX="${PIPELANG_SDK_PREFIX:?}"
-      -DPIPELANG_SDK_MANIFEST_SHA256="${PIPELANG_SDK_MANIFEST_SHA256:?}"
-      -DPIPESERVE_PREFIX="${PIPESERVE_PREFIX:?}"
-      -DPIPELANG_LINK_SDK="${PIPELANG_LINK_SDK:?}"
-      -DPIPELANG_LINK_SDK_SHA256="${PIPELANG_LINK_SDK_SHA256:?}"
-      -DPIPELANG_LLC="${PIPELANG_LLC:?}" -DPIPELANG_LINKER="${PIPELANG_LINKER:?}"
-      -DMCP_CURL_ARCHIVE="${MCP_CURL_ARCHIVE:?}" -DMCP_CURL_ARCHIVE_SHA256="${MCP_CURL_ARCHIVE_SHA256:?}"
-      -DDOCKPIPE_MCP_APPLICATION_REFERENCES="$DOCKPIPE_MCP_BUILD_DIR/managed/.pipelang/references.json"
-      -DDOCKPIPE_MCP_APPLICATION_REFERENCES_SHA256="$(sha256sum < "$DOCKPIPE_MCP_BUILD_DIR/managed/.pipelang/references.json" | cut -d' ' -f1)"
-      -DDOCKPIPE_MCP_APPLICATION_DEPENDENCIES="${DOCKPIPE_MCP_APPLICATION_DEPENDENCIES:?}"
-      -DDOCKPIPE_MCP_APPLICATION_DEPENDENCIES_SHA256="${DOCKPIPE_MCP_APPLICATION_DEPENDENCIES_SHA256:?}"
-  - id: build-contracts
-    kind: host
-    cwd: repo
-    cmd: >-
-      /usr/bin/cmake --build "$DOCKPIPE_MCP_BUILD_DIR" --config Release --parallel 2
-      --target dockpipe_mcp_route_contract dockpipe_rest_v1_contract
-  - id: verify-application
-    kind: host
-    cwd: repo
-    cmd: >-
       env -C "$DOCKPIPE_MCP_BUILD_DIR/native-bin"
-      sha256sum --check --strict ../tested-host.sha256
-  - id: test
+      sha256sum dockpipe-mcp core-tools.v1.json SHA256SUMS
+      > "$DOCKPIPE_MCP_BUILD_DIR/test-inputs.sha256"
+  - id: verify-contract
     kind: host
     cwd: repo
-    cmd: cmake -DDOCKPIPE_MCP_OPERATION=test -P workflows/build/assets/scripts/dispatch.cmake
+    cmd: cmp contracts/core-tools.v1.json "$DOCKPIPE_MCP_BUILD_DIR/native-bin/core-tools.v1.json"
+  - id: compile-process-contract
+    kind: host
+    cwd: repo
+    cmd: >-
+      "${PIPELANG_SDK_PREFIX:?}/bin/pipelang" build
+      --project-root "$PWD/workflows/test/managed"
+      --project-entry ProcessContract.pipe
+      --source-libraries "$DOCKPIPE_MCP_BUILD_DIR/tools/libraries.json"
+      --sdk-prefix "$PIPELANG_SDK_PREFIX"
+      --sdk-manifest "$PIPELANG_SDK_PREFIX/share/pipelang-model/sdk-manifest.json"
+      --sdk-manifest-sha256 "${PIPELANG_SDK_MANIFEST_SHA256:?}"
+      --link-sdk "${PIPELANG_LINK_SDK:?}"
+      --link-sdk-sha256 "${PIPELANG_LINK_SDK_SHA256:?}"
+      --llc "${PIPELANG_LLC:?}" --linker "${PIPELANG_LINKER:?}"
+      --target "$(jq -er --arg arch "$(uname -m)" '.[$arch]' workflows/build/managed/targets.json)"
+      --profile release --entry Dockpipe.Mcp.Tests.ProcessContract.Run
+      --output "$DOCKPIPE_MCP_BUILD_DIR/tools/process-contract"
+  - id: process-contract
+    kind: host
+    cwd: repo
+    cmd: >-
+      "$DOCKPIPE_MCP_BUILD_DIR/tools/process-contract" "$DOCKPIPE_MCP_BUILD_DIR/native-bin/dockpipe-mcp"
+      "$(sed -n 's/^version: //p' package/dockpipe-mcp/package.yml)"
+  - id: select-contract-library
+    kind: host
+    cwd: repo
+    cmd: >-
+      jq -n --arg pin "$PIPELANG_SDK_MANIFEST_SHA256"
+      '{protocol: "pipelang.source-library-references.v1",
+      libraries: [{sdk_library: "PipeLang.Json", sdk_manifest_sha256: $pin}]}'
+      > "$DOCKPIPE_MCP_BUILD_DIR/tools/contract.json"
+  - id: generate-contract-bindings
+    kind: host
+    cwd: repo
+    cmd: >-
+      "$PIPELANG_SDK_PREFIX/bin/pipelang-sdk-tool" model-bindings
+      --sdk-prefix "$PIPELANG_SDK_PREFIX"
+      --sdk-manifest "$PIPELANG_SDK_PREFIX/share/pipelang-model/sdk-manifest.json"
+      --sdk-manifest-sha256 "$PIPELANG_SDK_MANIFEST_SHA256"
+      --model-compiler "$PIPELANG_SDK_PREFIX/bin/pipelang-modelc"
+      --project-root "$PWD" --source-root src --entry McpWorkflowCallDecoder.pipe
+      --source-libraries "$DOCKPIPE_MCP_BUILD_DIR/tools/contract.json"
+      --namespace dockpipe_mcp_routes --output-directory "$DOCKPIPE_MCP_BUILD_DIR/tools/contract"
+  - id: verify-test-transport
+    kind: host
+    cwd: repo
+    cmd: >-
+      test "$(git -C .ci-pipeserve rev-parse HEAD)" = "$(sed -n 's/^PIPESERVE=//p' tooling/native-source.lock)"
+  - id: generate-test-transport
+    kind: host
+    cwd: repo
+    cmd: >-
+      "$PIPELANG_SDK_PREFIX/bin/pipelang-sdk-tool" model-bindings
+      --sdk-prefix "$PIPELANG_SDK_PREFIX"
+      --sdk-manifest "$PIPELANG_SDK_PREFIX/share/pipelang-model/sdk-manifest.json"
+      --sdk-manifest-sha256 "$PIPELANG_SDK_MANIFEST_SHA256"
+      --model-compiler "$PIPELANG_SDK_PREFIX/bin/pipelang-modelc"
+      --project-root "$PWD/.ci-pipeserve" --source-root src --entry Hosting/Server.pipe
+      --namespace pipeserve --output-directory "$DOCKPIPE_MCP_BUILD_DIR/tools/pipeserve-generated"
+  - id: bind-test-descriptors
+    kind: host
+    cwd: repo
+    cmd: >-
+      jq -Rsj --rawfile contract contracts/core-tools.v1.json
+      'split("@CORE_TOOL_CONTRACT@") | join($contract)' contracts/CoreTools.hpp.in
+      > "$DOCKPIPE_MCP_BUILD_DIR/tools/CoreTools.hpp"
+  - id: compile-route-contract
+    kind: host
+    cwd: repo
+    cmd: >-
+      timeout 420s /usr/bin/c++ -O2 -DNDEBUG -std=c++20 -pthread
+      -I"$DOCKPIPE_MCP_BUILD_DIR/tools/contract" -I"$DOCKPIPE_MCP_BUILD_DIR/tools"
+      -I.ci-pipeserve/native -isystem "$PIPELANG_SDK_PREFIX/include"
+      RouteContract.cpp Application.cpp BearerCredentials.cpp McpDiscovery.cpp
+      McpLifecycle.cpp McpProtocol.cpp McpWorkflowCalls.cpp
+      "$PIPELANG_SDK_PREFIX/lib/libpipelang_json_reader.a" -lcrypto
+      -o "$DOCKPIPE_MCP_BUILD_DIR/tools/routes"
+  - id: verify-rest-library
+    kind: host
+    cwd: repo
+    cmd: >-
+      test "$(sha256sum < "${MCP_CURL_ARCHIVE:?}" | cut -d' ' -f1)" = "${MCP_CURL_ARCHIVE_SHA256:?}"
+  - id: require-matching-headers
+    kind: host
+    cwd: repo
+    cmd: test -f "$(dirname "$MCP_CURL_ARCHIVE")/../include/curl/curl.h"
+  - id: compile-rest-client
+    kind: host
+    cwd: repo
+    cmd: >-
+      /usr/bin/c++ -O2 -DNDEBUG -std=c++20 -Isdk/rest/include
+      -I"$(dirname "$MCP_CURL_ARCHIVE")/../include"
+      -c sdk/rest/Client.cpp -o "$DOCKPIPE_MCP_BUILD_DIR/tools/Client.o"
+  - id: archive-rest-client
+    kind: host
+    cwd: repo
+    cmd: >-
+      env -C "$DOCKPIPE_MCP_BUILD_DIR/tools" /usr/bin/ar rcs libdockpipe_rest_v1.a Client.o
+  - id: compile-rest-contract
+    kind: host
+    cwd: repo
+    cmd: >-
+      /usr/bin/c++ -O2 -DNDEBUG -std=c++20 -pthread -Isdk/rest/include
+      sdk/rest/tests/ClientContract.cpp "$DOCKPIPE_MCP_BUILD_DIR/tools/libdockpipe_rest_v1.a"
+      "$MCP_CURL_ARCHIVE" -o "$DOCKPIPE_MCP_BUILD_DIR/tools/rest"
+  - id: routes
+    kind: host
+    cwd: repo
+    cmd: timeout 10s "$DOCKPIPE_MCP_BUILD_DIR/tools/routes"
+  - id: rest
+    kind: host
+    cwd: repo
+    cmd: timeout 10s "$DOCKPIPE_MCP_BUILD_DIR/tools/rest"
+  - id: listener
+    kind: host
+    cwd: repo
+    cmd: >-
+      timeout 90s python3 workflows/test/assets/scripts/listener.py
+      "$DOCKPIPE_MCP_BUILD_DIR/native-bin/dockpipe-mcp" 1024
+  - id: verify-tested-inputs
+    kind: host
+    cwd: repo
+    cmd: env -C "$DOCKPIPE_MCP_BUILD_DIR/native-bin" sha256sum --check --strict ../test-inputs.sha256
+  - id: record-tested-client
+    kind: host
+    cwd: repo
+    cmd: >-
+      env -C "$DOCKPIPE_MCP_BUILD_DIR" sha256sum tools/libdockpipe_rest_v1.a
+      > "$DOCKPIPE_MCP_BUILD_DIR/tested-rest.sha256"
+  - id: record-tested-host
+    kind: host
+    cwd: repo
+    cmd: mv "$DOCKPIPE_MCP_BUILD_DIR/test-inputs.sha256" "$DOCKPIPE_MCP_BUILD_DIR/tested-host.sha256"

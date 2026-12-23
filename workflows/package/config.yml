@@ -1,20 +1,150 @@
 name: dockpipe-mcp-package
-description: Package the qualified standalone MCP host.
+description: Distribute the tested PipeLang stage and the independent REST archive.
 docker_preflight: false
 steps:
-  - id: check-test-inputs
+  - id: verify-stage
     kind: host
     cwd: repo
     cmd: >-
-      env -C "${DOCKPIPE_MCP_BUILD_DIR:?}/native-bin"
-      sha256sum --check --strict ../tested-host.sha256
-  - id: package
-    kind: host
-    cwd: repo
-    cmd: cmake -DDOCKPIPE_MCP_OPERATION=package -P workflows/build/assets/scripts/dispatch.cmake
-  - id: verify-tested-host
+      env -C "${DOCKPIPE_MCP_BUILD_DIR:?}/native-bin" sha256sum --check --strict ../tested-host.sha256
+  - id: verify-rest
     kind: host
     cwd: repo
     cmd: >-
-      env -C "$DOCKPIPE_MCP_BUILD_DIR/native-bin"
-      sha256sum --check --strict ../tested-host.sha256
+      env -C "$DOCKPIPE_MCP_BUILD_DIR" sha256sum --check --strict tested-rest.sha256
+  - id: prepare
+    kind: host
+    cwd: repo
+    cmd: >-
+      env -C "$DOCKPIPE_MCP_BUILD_DIR" mkdir -- package distribution workflow-package
+  - id: layout
+    kind: host
+    cwd: repo
+    cmd: >-
+      env -C "$DOCKPIPE_MCP_BUILD_DIR" mkdir -p distribution/bin distribution/lib
+      distribution/share/licenses/dockpipe-mcp distribution/share/licenses/dockpipe-rest
+      workflow-package/project workflow-package/dockpipe-mcp/assets/tooling/bin
+  - id: stage-host
+    kind: host
+    cwd: repo
+    cmd: >-
+      env -C "$DOCKPIPE_MCP_BUILD_DIR" cp native-bin/dockpipe-mcp native-bin/core-tools.v1.json
+      native-bin/SHA256SUMS distribution/bin/
+  - id: stage-rest
+    kind: host
+    cwd: repo
+    cmd: >-
+      cp "$DOCKPIPE_MCP_BUILD_DIR/tools/libdockpipe_rest_v1.a" "$DOCKPIPE_MCP_BUILD_DIR/distribution/lib/"
+  - id: stage-headers
+    kind: host
+    cwd: repo
+    cmd: >-
+      cp -R sdk/rest/include "$DOCKPIPE_MCP_BUILD_DIR/distribution/"
+  - id: license-host
+    kind: host
+    cwd: repo
+    cmd: >-
+      cp LICENSE "$DOCKPIPE_MCP_BUILD_DIR/distribution/share/licenses/dockpipe-mcp/"
+  - id: license-rest
+    kind: host
+    cwd: repo
+    cmd: >-
+      cp LICENSE "$DOCKPIPE_MCP_BUILD_DIR/distribution/share/licenses/dockpipe-rest/"
+  - id: workflow-inputs
+    kind: host
+    cwd: repo
+    cmd: >-
+      cp package/dockpipe-mcp/*.yml LICENSE "$DOCKPIPE_MCP_BUILD_DIR/workflow-package/dockpipe-mcp/"
+  - id: workflow-assets
+    kind: host
+    cwd: repo
+    cmd: >-
+      cp "$DOCKPIPE_MCP_BUILD_DIR"/distribution/bin/*
+      "$DOCKPIPE_MCP_BUILD_DIR/workflow-package/dockpipe-mcp/assets/tooling/bin/"
+  - id: verify-distribution
+    kind: host
+    cwd: repo
+    cmd: >-
+      env -C "$DOCKPIPE_MCP_BUILD_DIR/distribution/bin" sha256sum --check --strict ../../tested-host.sha256
+  - id: archive
+    kind: host
+    cwd: repo
+    cmd: >-
+      env -C "$DOCKPIPE_MCP_BUILD_DIR" tar -czf package/dockpipe-mcp-0.1.0-Linux.tar.gz
+      --transform=s,^distribution,dockpipe-mcp-0.1.0-Linux, distribution
+  - id: compile
+    kind: host
+    cwd: repo
+    cmd: >-
+      timeout 60s "${DOCKPIPE_BIN:?}" package compile workflow "$DOCKPIPE_MCP_BUILD_DIR/workflow-package/dockpipe-mcp"
+      --workdir "$DOCKPIPE_MCP_BUILD_DIR/workflow-package/project" --force
+  - id: run-installed
+    kind: host
+    cwd: repo
+    cmd: >-
+      timeout 60s env -u DOCKPIPE_WORKFLOW_DIR -u DOCKPIPE_WORKFLOW_CONFIG -u DOCKPIPE_WORKFLOW_CONFIG_URI
+      -u DOCKPIPE_ARGS_JSON -u DOCKPIPE_REPO_ROOT -u DOCKPIPE_SOURCE_ROOT -u DOCKPIPE_WORKDIR
+      "$DOCKPIPE_BIN" --workdir "$DOCKPIPE_MCP_BUILD_DIR/workflow-package/project" --workflow dockpipe-mcp -- --version
+  - id: collect
+    kind: host
+    cwd: repo
+    cmd: >-
+      cp -- "$(find "$DOCKPIPE_MCP_BUILD_DIR/workflow-package/project/bin" -type f -name '*.tar.gz')"
+      "$DOCKPIPE_MCP_BUILD_DIR/package/"
+  - id: checksum-native
+    kind: host
+    cwd: repo
+    cmd: >-
+      env -C "$DOCKPIPE_MCP_BUILD_DIR/package" sha256sum dockpipe-mcp-0.1.0-Linux.tar.gz
+      > "$DOCKPIPE_MCP_BUILD_DIR/package/dockpipe-mcp-0.1.0-Linux.tar.gz.sha256"
+  - id: checksum-workflow
+    kind: host
+    cwd: repo
+    cmd: >-
+      env -C "$DOCKPIPE_MCP_BUILD_DIR/package" sha256sum dockpipe-workflow-dockpipe-mcp-0.1.0.tar.gz
+      > "$DOCKPIPE_MCP_BUILD_DIR/package/dockpipe-workflow-dockpipe-mcp-0.1.0.tar.gz.sha256"
+  - id: prepare-relocation
+    kind: host
+    cwd: repo
+    cmd: mkdir "$DOCKPIPE_MCP_BUILD_DIR/relocated-archives"
+  - id: extract-native
+    kind: host
+    cwd: repo
+    cmd: >-
+      env -C "$DOCKPIPE_MCP_BUILD_DIR/relocated-archives"
+      tar -xzf ../package/dockpipe-mcp-0.1.0-Linux.tar.gz --strip-components=1
+  - id: extract-workflow
+    kind: host
+    cwd: repo
+    cmd: >-
+      env -C "$DOCKPIPE_MCP_BUILD_DIR/relocated-archives"
+      tar -xzf ../package/dockpipe-workflow-dockpipe-mcp-0.1.0.tar.gz
+  - id: verify-native-archive
+    kind: host
+    cwd: repo
+    cmd: >-
+      env -C "$DOCKPIPE_MCP_BUILD_DIR/relocated-archives/bin"
+      sha256sum --check --strict "$DOCKPIPE_MCP_BUILD_DIR/tested-host.sha256"
+  - id: verify-workflow-archive
+    kind: host
+    cwd: repo
+    cmd: >-
+      env -C "$DOCKPIPE_MCP_BUILD_DIR/relocated-archives/workflows/dockpipe-mcp/assets/tooling/bin"
+      sha256sum --check --strict "$DOCKPIPE_MCP_BUILD_DIR/tested-host.sha256"
+  - id: verify-client-archive
+    kind: host
+    cwd: repo
+    cmd: >-
+      cmp "$DOCKPIPE_MCP_BUILD_DIR/tools/libdockpipe_rest_v1.a"
+      "$DOCKPIPE_MCP_BUILD_DIR/relocated-archives/lib/libdockpipe_rest_v1.a"
+  - id: relocated-listener
+    kind: host
+    cwd: repo
+    cmd: >-
+      timeout 90s python3 workflows/test/assets/scripts/listener.py
+      "$DOCKPIPE_MCP_BUILD_DIR/relocated-archives/bin/dockpipe-mcp" 1024
+  - id: verify-host
+    kind: host
+    cwd: repo
+    cmd: >-
+      env -C "$DOCKPIPE_MCP_BUILD_DIR/native-bin" sha256sum --check --strict ../tested-host.sha256

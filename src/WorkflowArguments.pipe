@@ -1,14 +1,22 @@
 module Dockpipe.Mcp.Http;
 import PipeLang.Json;
 
+/// <summary>Reads a bounded JSON array of MCP arguments.</summary>
 public model Class WorkflowArguments {
     private JsonReader reader;
 
+    /// <summary>Borrows the caller-owned JSON reader.</summary>
+    /// <param name="reader">Reader kept alive for the entire decode.</param>
     public WorkflowArguments(JsonReader reader) {
         this.reader = reader;
     }
 
-    public Result<HostOptions,string> DecodeOptions(ByteBuffer body, CancellationToken token) {
+    /// <summary>Decodes workflow arguments and applies the direct command line rules.</summary>
+    /// <param name="body">UTF-8 bytes from DOCKPIPE_ARGS_JSON.</param>
+    /// <param name="token">Cancels document parsing.</param>
+    /// <returns>Typed settings, cancellation or a diagnostic.</returns>
+    public Result<HostOptions,string> DecodeOptions(ByteBuffer body,
+        CancellationToken token) {
         Result<List<string>,string> arguments = Decode(body, token);
         if (arguments.IsCancelled)
             return Result<HostOptions,string>.Cancelled(arguments.Error);

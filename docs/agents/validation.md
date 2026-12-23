@@ -9,7 +9,7 @@ source tree.
 Run the matching DockPipe workflows.
 
 - `workflows/check/config.yml` checks repository wiring and workflow inputs.
-- `workflows/build/config.yml` builds the managed PipeLang application and its launcher.
+- `workflows/build/config.yml` stages the single-process PipeLang application.
 - `workflows/test/config.yml` builds the independent C++ contracts and runs the timed suite.
 - `workflows/package/config.yml` stages and packages the built host.
 
@@ -31,11 +31,10 @@ runs 1,024 requests against a single listener. Use the SDK revision selected in
 reclamation across async suspension points (PipeLang #188).
 
 On Linux x64 and ARM64, run the application build in a fresh directory.
-The locked build invokes `pipelang build` and `pipelang-sdk-tool model-bindings`.
-The C++ compiler builds the process launcher. Verify that the build creates
-`native-bin/dockpipe-mcp`, `native-bin/dockpipe-mcp-native` and
-`native-bin/core-tools.v1.json` without invoking CMake, CTest or CPack.
-CI checks the process trace and rejects a CMake cache at this point.
+The managed CLI uses `--process-entry --stage application.json`. The stage
+must contain `dockpipe-mcp`, `core-tools.v1.json` and `SHA256SUMS` in
+`native-bin/`. A second build must use a new output directory. CI checks
+process traces for CMake, CTest and CPack in build, test and package.
 
 Supply the locked project and verified native provider described under
 [Dispatcher-free application](#dispatcher-free-application). Set
@@ -43,27 +42,28 @@ Supply the locked project and verified native provider described under
 and `PIPELANG_LINK_SDK_SHA256` to the manifest digest. Set `PIPELANG_LLC`
 and `PIPELANG_LINKER` to absolute executable paths.
 
-Run the test workflow before packaging. It records the three output
-digests, configures CTest and CPack, builds only the route and REST
-contracts and verifies the application is unchanged. The compatibility
-CMake project still supports direct users. Use a clean test directory
-if an earlier configuration disabled its native host.
+Run the test workflow before packaging. It verifies the stage, checks CLI
+exit codes and both output streams, runs the frozen route and REST contracts,
+then exercises the listener. Packaging requires the tested hashes.
 
-- Set `PIPESERVE_PREFIX` to the installed PipeServe prefix for route tests.
-- Set `MCP_CURL_ARCHIVE` and `MCP_CURL_ARCHIVE_SHA256` for the independent
-  REST SDK contract. The PipeLang listener uses PipeServe.Client.
-  The libcurl installation supplies the static target and headers through
-  its CMake package. The build searches the archive directory, its parent,
-  and `cmake/CURL` under the archive directory. For `lib/libcurl.a`, the
-  usual package location is `lib/cmake/CURL` in the same prefix.
+- Place the exact PipeServe checkout selected by `tooling/native-source.lock`
+  at `.ci-pipeserve`. Only the route test needs its generated server bindings.
+- Set `MCP_CURL_ARCHIVE` to the absolute path of the static libcurl archive
+  and `MCP_CURL_ARCHIVE_SHA256` to its digest. Use the matching headers
+  in the prefix's `include` directory. CI builds this library with the
+  pinned curl release's configure script and make.
+- Use the staged or extracted `dockpipe-mcp` as `DOCKPIPE_MCP_HOST_BIN`.
+  Keep its reviewed asset beside it. Test the relocated native archive and
+  installed workflow with the same identities.
 
-The native distribution and workflow package keep the launcher and
-`dockpipe-mcp-native` together. Use the launcher as
-`DOCKPIPE_MCP_HOST_BIN` for acceptance. Replay the full acceptance workflow
-against a single listener for the repeated wire passes.
+Run `workflows/ci/providers/config.yml` before compiling the replay.
+This step qualifies the upstream providers in PipeLang's own build environment.
+The pinned PipeLang handoff still uses CMake internally for TLS, tracked in
+[PipeLang #336](https://github.com/Dockpipe-Industries/pipelang/issues/336).
+MCP's build, test and package workflows consume prepared inputs.
 
 Build the compiled replay through `workflows/acceptance/replay-build/config.yml`.
-Set `REPLAY_ROOT` to a fresh absolute directory outside the checkout and
+Before preparation set `REPLAY_ROOT` to a fresh absolute directory outside the checkout and
 `MCP_PROVIDER` to `OpenSSL` or `Rustls`. Both lanes use the OpenSSL digest
 comparison binding. Rustls supplies its own copy of the crypto provider.
 CI verifies the PipeLang and PipeServe revisions in
@@ -207,7 +207,7 @@ the standalone PipeLang.Crypto package with asynchronous one-shot hashing
 and PipeLang.Crypto.Comparison. Verify the descriptors and the corresponding
 native manifests before linking. Include the platform `environment_value`
 operation. Do not link MCP dispatch, the REST SDK or a TLS listener into
-this test. Only the launcher's synthetic test setting may supply a bearer.
+this test. Only the synthetic test environment may supply a bearer.
 
 Run the fixture with the following modes and `DOCKPIPE_MCP_TOKEN` settings.
 Never use a live credential. Each invocation must return zero.
@@ -268,8 +268,8 @@ malformed replies and transport failures must never trigger a second call.
 ## Dispatcher-free application
 
 Run the same check, build, test, package and acceptance workflows in a fresh
-build directory. Keep the explicit native build inputs above for the native
-launcher and contract tests. Leave `DOCKPIPE_MCP_APPLICATION_REFERENCES`
+build directory. Keep the explicit native build inputs above for the
+application and contract tests. Leave `DOCKPIPE_MCP_APPLICATION_REFERENCES`
 and its SHA-256 override unset. The workflow rejects injected references
 and disabling the native application.
 
@@ -290,7 +290,7 @@ together. Leave local registry trust and rollback state outside the checkout.
 The build copies the manifest, lock and host binding into `$DOCKPIPE_MCP_BUILD_DIR/managed`,
 then runs `pipelang build` with a fresh project-relative source root.
 The SDK generates `.pipelang/references.json` from the lock during compilation.
-Only the contract workflow passes those references to CMake. The build never updates the lock.
+The build never updates the lock.
 A missing lock stops the build.
 
 Leave `DOCKPIPE_MCP_PACKAGE_ORIGIN` unset for public HTTPS. For a mounted
@@ -318,7 +318,7 @@ supplies these features. Use locked packages with verified publisher
 identities and prove cold, warm and offline consumption.
 Never put a temporary registry key into a release.
 Missing or incorrect identities must fail the selected build. Inspect
-`dockpipe-mcp-native` for absence of MCP dispatch and curl symbols.
+`dockpipe-mcp` for absence of MCP dispatch and curl symbols.
 Compare the executable and core contract in both archives to the direct build.
 
 Exercise the seven reads and every submission route with the same caller

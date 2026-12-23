@@ -1,5 +1,6 @@
 module Dockpipe.Mcp.Http;
 
+/// <summary>Validated listener settings or a standalone version request.</summary>
 public Record HostOptions {
     public bool showVersion = false;
     public string certificateFile = "";

@@ -1,0 +1,55 @@
+// Copyright DockPipe contributors. SPDX-License-Identifier: Apache-2.0
+module Dockpipe.Mcp.Tests;
+
+import PipeLang.Processes;
+
+/// <summary>Verifies the observable command contract from outside the host process.</summary>
+public Class ProcessContract {
+    /// <summary>Runs both argument paths from an unrelated directory with bounded output.</summary>
+    /// <param name="args">Absolute host path and version from the workflow package.</param>
+    /// <param name="token">Cancels the current invocation and the remaining checks.</param>
+    /// <returns>Zero when every exit code and stream matches, cancellation or a mismatch.</returns>
+    public static Result<int,string> Run(Array<string> args,
+        CancellationToken token) {
+        if (args.Length != 2)
+            return Result<int,string>.Failure("Expected the host path and package version");
+
+        string host = args.At(0);
+        string version = "dockpipe-mcp " + args.At(1) + "\n";
+        string workflow = "--workflow-arguments";
+        string usage = "mcp.host.usage\n";
+
+        try Check(["DOCKPIPE_ARGS_JSON=invalid", host, "--version"], 0, version, "", token);
+        try Check(["DOCKPIPE_ARGS_JSON=[\"--version\"]", host, workflow], 0, version, "", token);
+        try Check(["-u", "DOCKPIPE_ARGS_JSON", host, workflow], 2, "", usage, token);
+        try Check([host], 2, "", usage, token);
+        try Check([host, "--cancel-body-after-ms=1", "--version"], 2, "", usage, token);
+
+        string invalid = "Invalid DOCKPIPE_ARGS_JSON: ";
+        try Check(["DOCKPIPE_ARGS_JSON=[1]", host, workflow], 1, "",
+            invalid + "MCP host arguments must be an array of strings\n", token);
+        try Check(["DOCKPIPE_ARGS_JSON=[\"\\u0000\"]", host, workflow], 1, "",
+            invalid + "MCP host arguments cannot contain a NUL byte\n", token);
+        try Check([host, "cert", "key", "trust", "bad", "12345"], 1, "",
+            "the allowed peer requires a lowercase SHA-256 certificate fingerprint\n", token);
+
+        return Result<int,string>.Success(0);
+    }
+
+    private static Result<void,string> Check(Array<string> arguments,
+        int status,
+        string output,
+        string diagnostic,
+        CancellationToken token) {
+        var result = Process.Run("/usr/bin/env", arguments, "/", 5000, 4096, 4096, token);
+        if (result.outcome == ProcessOutcome.Cancelled && result.cleanupError == 0)
+            return Result<void,string>.Cancelled("Host process check cancelled");
+
+        if (result.outcome != ProcessOutcome.Exited || result.cleanupError != 0
+            || result.exitCode != status || result.stdout.DecodeUtf8() != output
+            || result.stderr.DecodeUtf8() != diagnostic)
+            return Result<void,string>.Failure("Unexpected command result for " + arguments.At(0));
+
+        return Result<void,string>.Success();
+    }
+}
