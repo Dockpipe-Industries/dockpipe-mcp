@@ -119,6 +119,7 @@ jobs:
           }
           emit_pin pipeserve PIPESERVE
           emit_pin pipelang PIPELANG
+          emit_pin pipelang_tls PIPELANG_TLS
           emit_pin dockpipe_runtime DOCKPIPE_RUNTIME
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -131,6 +132,12 @@ jobs:
           repository: Dockpipe-Industries/pipelang
           ref: ${{ steps.pins.outputs.pipelang }}
           path: .ci-pipelang
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: Dockpipe-Industries/pipelang
+          ref: ${{ steps.pins.outputs.pipelang_tls }}
+          path: .ci-pipelang-tls
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
