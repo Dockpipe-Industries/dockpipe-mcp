@@ -4,5 +4,4 @@
 /bin/
 /build/
 /dist/
-/CMakeUserPresets.json
 __pycache__/

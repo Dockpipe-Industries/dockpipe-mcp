@@ -1,0 +1,10 @@
+{
+  "protocol": "pipelang.application.v1",
+  "executable": "dockpipe-mcp",
+  "assets": [
+    {
+      "path": "core-tools.v1.json",
+      "sha256": "2132e13b8b71233d5b1c2f78400dc51447a6072225502297698a92942bf7ce42"
+    }
+  ]
+}

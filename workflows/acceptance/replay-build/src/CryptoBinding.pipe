@@ -1,0 +1,68 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Build;
+
+import PipeLang.Json;
+
+/// <summary>Links the pinned PipeLang stream binding with the verified replay provider.</summary>
+public Class CryptoBinding {
+    /// <summary>Creates a native dependency manifest for the same target as the installed SDK.</summary>
+    /// <param name="language">Verified PipeLang source revision.</param>
+    /// <param name="sdk">Verified compiler installation.</param>
+    /// <param name="work">Private replay directory containing the admitted provider inputs.</param>
+    /// <param name="token">Cancels verification, compilation and archive creation.</param>
+    /// <returns>Success after writing the descriptor, cancellation or a build failure.</returns>
+    public static Result<void,string> Stage(string language,
+        string sdk,
+        string work,
+        CancellationToken token) {
+        string target = try ReplayDependencies.Target(sdk, token);
+        string host = try LinuxTarget.Read(token);
+        if (target != host)
+            return Result<void,string>.Failure("Crypto provider and SDK target differ");
+
+        string provider = work + "/provider-inputs/crypto";
+        string output = work + "/crypto/lib";
+        try Command.Execute("/usr/bin/mkdir", ["-p", output], work, 3000, token);
+        try Command.Execute("/usr/bin/sha256sum", ["--check", "--strict", "checksums.sha256"],
+            work + "/provider-inputs", 30000, token);
+
+        string stream = language + "/modules/crypto-stream";
+        try Command.Execute("/usr/bin/c++", ["-std=c++20", "-O2", "-DNDEBUG",
+            "-I" + sdk + "/include", "-I" + provider + "/include", "-I" + stream + "/include",
+            "-c", stream + "/native-binding/Dependency.cpp", "-o", "binding.o"], output, 60000, token);
+
+        // Keep the provider symbols needed for SHA-256 without bringing unrelated Rust exports into the link.
+        try Command.Execute("/usr/bin/ld", ["-r", "--gc-sections",
+            "-u", "pipelang_crypto_abi_version", "-u", "pipelang_crypto_v1_sha256",
+            "-u", "pipelang_crypto_stream_abi_version", "-u", "pipelang_crypto_stream_v2_owner_create",
+            "-u", "pipelang_crypto_stream_v2_owner_close", "-u", "pipelang_crypto_stream_v2_begin",
+            "-u", "pipelang_crypto_stream_v2_update", "-u", "pipelang_crypto_stream_v2_finish",
+            provider + "/lib/libpipelang_crypto.a", "-o", "provider.o"], output, 60000, token);
+
+        var operations = List<string>.Empty();
+        operations.Add("sha256_hash");
+        operations.Add("sha256_begin");
+        operations.Add("sha256_update");
+        operations.Add("sha256_finish");
+        operations.Add("sha256_abort");
+
+        var archives = List<ApplicationArchive>.Empty();
+        archives.Add(try Archive(output, "libpipelang_crypto_native.a", "binding.o", operations, token));
+        archives.Add(try Archive(output, "libpipelang_crypto_standalone_provider.a", "provider.o",
+            List<string>.Empty(), token));
+
+        var dependencies = CryptoDependencies("pipelang.native-dependency.v1", target, archives);
+        var encoded = try CryptoDependenciesJsonCodec.EncodeOwned(dependencies, 65536, false, token);
+        return File.WriteBytesAtomic(output + "/pipelang-crypto-native.json", encoded, 65536, token);
+    }
+
+    private static Result<ApplicationArchive,string> Archive(string directory,
+        string name,
+        string input,
+        List<string> operations,
+        CancellationToken token) {
+        try Command.Execute("/usr/bin/ar", ["rcs", name, input], directory, 15000, token);
+        string digest = try Command.Digest(directory + "/" + name, token);
+        return Result<ApplicationArchive,string>.Success(ApplicationArchive(name, digest, operations));
+    }
+}

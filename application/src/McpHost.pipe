@@ -1,6 +1,7 @@
 // Copyright DockPipe contributors. SPDX-License-Identifier: Apache-2.0
 module Dockpipe.Mcp.Host;
 
+import Dockpipe.Mcp.Http;
 import PipeLang.Native;
 import PipeLang.Networking;
 import PipeLang.Tls;
@@ -11,29 +12,56 @@ public Class McpHost {
     private const int Loopback = 2130706433;
     private const int MaximumPemBytes = 262144;
 
-    /// <summary>Validates the listener identity, announces the bound port and serves requests until shutdown.</summary>
-    /// <param name="cancellation">Requests shutdown and releases the listener on exit.</param>
-    /// <returns>Success on orderly shutdown or a failure if configuration, binding or readiness fails.</returns>
-    public static async Task<Result<void,string>> Run(CancellationToken cancellation) {
-        var certificateFile = try await HostSettings.Required("DOCKPIPE_MCP_HOST_CERTIFICATE", cancellation);
-        var keyFile = try await HostSettings.Required("DOCKPIPE_MCP_HOST_KEY", cancellation);
-        var trustFile = try await HostSettings.Required("DOCKPIPE_MCP_HOST_CLIENT_CA", cancellation);
-        var fingerprint = try await HostSettings.Required("DOCKPIPE_MCP_HOST_CLIENT_FINGERPRINT", cancellation);
-        var runtime = try await HostSettings.Required("DOCKPIPE_MCP_HOST_RUNTIME_PORT", cancellation);
-        var listenerSetting = try await HostSettings.Required("DOCKPIPE_MCP_HOST_LISTENER_PORT", cancellation);
-        int runtimePort = try HostSettings.Port(runtime, false);
-        int listenerPort = try HostSettings.Port(listenerSetting, true);
+    /// <summary>Handles direct or packaged invocation and owns listener shutdown.</summary>
+    /// <param name="args">Host arguments or the workflow argument selector.</param>
+    /// <param name="cancellation">Cooperative SIGINT and SIGTERM notification.</param>
+    /// <returns>Zero after normal shutdown, two for usage, or a startup failure.</returns>
+    public static async Task<Result<int,string>> Run(Array<string> args,
+        CancellationToken cancellation) {
+        var decoded = await HostSettings.Read(args, cancellation);
+        if (decoded.IsCancelled)
+            return Result<int,string>.Success(0);
+        if (!decoded.IsSuccess) {
+            if (decoded.Error != "mcp.host.usage")
+                return Result<int,string>.Failure(decoded.Error);
 
-        var certificate = try File.ReadBytes(certificateFile, MaximumPemBytes, cancellation);
-        var key = try File.ReadBytes(keyFile, MaximumPemBytes, cancellation);
-        var trust = try File.ReadBytes(trustFile, MaximumPemBytes, cancellation);
+            var usage = NativePacket(0, ByteBuffer.FromUtf8(decoded.Error + "\n"));
+            var diagnostic = await Native.CallAsync("write_stderr", usage, 0, cancellation);
+            if (!diagnostic.IsSuccess)
+                return Result<int,string>.Failure("could not write usage");
+
+            return Result<int,string>.Success(2);
+        }
+
+        var options = decoded.Value;
+        if (options.showVersion) {
+            var version = NativePacket(0, ByteBuffer.FromUtf8("dockpipe-mcp 0.1.0\n"));
+            var written = await Native.CallAsync("write_stdout", version, 0, cancellation);
+            if (!written.IsSuccess)
+                return Result<int,string>.Failure("could not write version");
+
+            return Result<int,string>.Success(0);
+        }
+
+        var served = await Serve(options, cancellation);
+        if (served.IsFailure)
+            return Result<int,string>.Failure(served.Error);
+
+        return Result<int,string>.Success(0);
+    }
+
+    private static async Task<Result<void,string>> Serve(HostOptions options,
+        CancellationToken cancellation) {
+        var certificate = try File.ReadBytes(options.certificateFile, MaximumPemBytes, cancellation);
+        var key = try File.ReadBytes(options.privateKeyFile, MaximumPemBytes, cancellation);
+        var trust = try File.ReadBytes(options.clientAuthorityFile, MaximumPemBytes, cancellation);
         var credentials = TlsCredentials(trust, certificate, key);
         var caller = try await CallerCredential.Load(cancellation);
         var builtins = try await CoreTools.Load(cancellation);
-        var application = new McpApplication(runtimePort, caller, builtins);
+        var application = new McpApplication(options.backendPort, caller, builtins);
 
         var listener = try await TlsHost.OpenAsync(
-            Loopback, listenerPort, credentials, TlsKeyExchange.Compatible, application, [fingerprint], cancellation);
+            Loopback, options.listenerPort, credentials, TlsKeyExchange.Compatible, application, [options.fingerprint], cancellation);
         try {
             application.SetListenerPort(listener.Port());
             string url = "https://127.0.0.1:" + string.FromInt(listener.Port()) + "\n";

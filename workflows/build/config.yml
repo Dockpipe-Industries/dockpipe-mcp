@@ -7,7 +7,6 @@ steps:
     cwd: repo
     cmd: >-
       mkdir -p -- "${DOCKPIPE_MCP_BUILD_DIR:?}/tools" "$DOCKPIPE_MCP_BUILD_DIR/managed/src"
-      "$DOCKPIPE_MCP_BUILD_DIR/native-bin"
   - id: allocate-source-root
     kind: host
     cwd: repo
@@ -18,10 +17,14 @@ steps:
     kind: host
     cwd: repo
     cmd: >-
-      cp -P -- src/McpArgumentSlice.pipe src/McpWorkflowCall.pipe src/McpWorkflowCallDecoder.pipe
+      cp -P -- src/HostOptions*.pipe src/WorkflowArguments.pipe src/McpArgumentSlice.pipe src/McpWorkflowCall.pipe src/McpWorkflowCallDecoder.pipe
       src/Operation.pipe src/WorkflowMutation.pipe application/src/*.pipe authentication/src/*.pipe
       discovery/paging/src/*.pipe protocol/src/*.pipe protocol/named/src/*.pipe
       "$DOCKPIPE_MCP_BUILD_DIR/managed/$(cat "$DOCKPIPE_MCP_BUILD_DIR/tools/source-root")/"
+  - id: stage-assets
+    kind: host
+    cwd: repo
+    cmd: cp -P -- contracts/core-tools.v1.json native-host/application.json "$DOCKPIPE_MCP_BUILD_DIR/managed/"
   - id: select-build-library
     kind: host
     cwd: repo
@@ -65,36 +68,3 @@ steps:
       "${DOCKPIPE_MCP_APPLICATION_DEPENDENCIES_SHA256:?}"
       "$(cat "$DOCKPIPE_MCP_BUILD_DIR/tools/source-root")"
       "${DOCKPIPE_MCP_APPLICATION:-ON}"
-  - id: select-launcher-library
-    kind: host
-    cwd: repo
-    cmd: >-
-      jq -n --arg pin "$PIPELANG_SDK_MANIFEST_SHA256"
-      '{protocol: "pipelang.source-library-references.v1",
-      libraries: [{sdk_library: "PipeLang.Json", sdk_manifest_sha256: $pin}]}'
-      > "$DOCKPIPE_MCP_BUILD_DIR/tools/launcher.json"
-  - id: generate-launcher-bindings
-    kind: host
-    cwd: repo
-    cmd: >-
-      "$PIPELANG_SDK_PREFIX/bin/pipelang-sdk-tool" model-bindings
-      --sdk-prefix "$PIPELANG_SDK_PREFIX"
-      --sdk-manifest "$PIPELANG_SDK_PREFIX/share/pipelang-model/sdk-manifest.json"
-      --sdk-manifest-sha256 "$PIPELANG_SDK_MANIFEST_SHA256"
-      --model-compiler "$PIPELANG_SDK_PREFIX/bin/pipelang-modelc"
-      --project-root "$PWD" --source-root src --entry McpWorkflowCallDecoder.pipe
-      --source-libraries "$DOCKPIPE_MCP_BUILD_DIR/tools/launcher.json"
-      --namespace dockpipe_mcp_routes --output-directory "$DOCKPIPE_MCP_BUILD_DIR/tools/launcher"
-  - id: compile-launcher
-    kind: host
-    cwd: repo
-    cmd: >-
-      /usr/bin/c++ -O3 -DNDEBUG -std=gnu++20
-      "-DDOCKPIPE_MCP_VERSION=\"$(sed -n 's/^version: //p' package/dockpipe-mcp/package.yml)\""
-      -I"$PWD" -I"$DOCKPIPE_MCP_BUILD_DIR/tools/launcher" -isystem "$PIPELANG_SDK_PREFIX/include"
-      native/HostLauncher.cpp "$PIPELANG_SDK_PREFIX/lib/libpipelang_json_reader.a"
-      -o "$DOCKPIPE_MCP_BUILD_DIR/native-bin/dockpipe-mcp"
-  - id: install-core-contract
-    kind: host
-    cwd: repo
-    cmd: install -m 0644 contracts/core-tools.v1.json "$DOCKPIPE_MCP_BUILD_DIR/native-bin/"

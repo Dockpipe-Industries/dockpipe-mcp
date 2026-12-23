@@ -1,5 +1,6 @@
 module Dockpipe.Mcp.Http;
 
+/// <summary>Validates the shared positional MCP command line.</summary>
 public model Class HostOptionsDecoder {
     private pure Result<int,string> ParsePort(string input, string owner) {
         string error = owner + " requires a TCP port between 1 and 65535";
@@ -32,6 +33,9 @@ public model Class HostOptionsDecoder {
         return true;
     }
 
+    /// <summary>Checks paths, the peer fingerprint and both TCP ports.</summary>
+    /// <param name="arguments">Direct arguments or decoded workflow strings.</param>
+    /// <returns>Typed settings or a diagnostic without credential values.</returns>
     public pure Result<HostOptions,string> Decode(List<string> arguments) {
         if (arguments.Count == 1 && arguments.At(0) == "--version")
             return Result<HostOptions,string>.Success(new HostOptions { showVersion = true });
@@ -43,6 +47,12 @@ public model Class HostOptionsDecoder {
             if (arguments.Count != 7 || arguments.At(5) != "--port")
                 return Result<HostOptions,string>.Failure("expected a single --port PORT option");
             listenerPort = try ParsePort(arguments.At(6), "the MCP listener");
+        }
+
+        for (int index = 0; index < 3; index = index + 1) {
+            int size = string.Utf8Length(arguments.At(index));
+            if (size == 0 || size > 4096)
+                return Result<HostOptions,string>.Failure("Invalid certificate or key path length");
         }
 
         string fingerprint = arguments.At(3);

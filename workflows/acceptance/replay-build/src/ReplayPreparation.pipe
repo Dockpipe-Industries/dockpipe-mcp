@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 module PipeServe.Build;
 
-import PipeLang.Json;
-
 /// <summary>Prepares native crypto and the installed client for MCP acceptance.</summary>
 public Class ReplayPreparation {
     /// <summary>Verifies both source revisions and builds the binding for the current Linux host.</summary>
@@ -18,6 +16,7 @@ public Class ReplayPreparation {
         string sdk = try BuildArguments.Absolute(values.At(2), token);
         string pin = values.At(3);
         string work = try BuildArguments.Absolute(values.At(4), token);
+
         // rustup selects its operation from the executable name, including when invoked through a symlink.
         string rustup = values.At(5);
         string language = repository + "/.ci-pipelang";
@@ -30,11 +29,8 @@ public Class ReplayPreparation {
 
         string host = try LinuxTarget.Read(token);
         string machine = "x86_64";
-        string target = "x86_64-unknown-linux-gnu";
-        if (host == "linux-arm64") {
+        if (host == "linux-arm64")
             machine = "arm64";
-            target = "aarch64-unknown-linux-gnu";
-        }
 
         string url = "https://github.com/rustls/rustls-ffi/releases/download/v0.15.7/rustls-ffi-"
             + machine + "-linux-gnu.zip";
@@ -42,7 +38,13 @@ public Class ReplayPreparation {
         try RustlsInputs.Stage(language, revision, rustup, url, work, inputs, token);
         try Command.Execute("/usr/bin/sha256sum", ["--check", "--strict", "checksums.sha256"], inputs, 30000, token);
 
-        try BuildCrypto(language, sdk, pin, work, target, token);
+        try CryptoBinding.Stage(language, sdk, work, token);
+
+        string share = work + "/installed/share/pipeserve";
+        try SourcePackage.Stage(server + "/src/Client", share + "/client", "PipeServe.Client", token);
+        try SourcePackage.Stage(server + "/native-client/src", share + "/client-native",
+            "PipeServe.Client.Native", token);
+
         try StageProject(repository + "/workflows/acceptance", server, work + "/project", token);
         return Result<int,string>.Success(0);
     }
@@ -59,41 +61,6 @@ public Class ReplayPreparation {
             return Result<string,string>.Failure(name + " checkout differs from the locked revision");
 
         return Result<string,string>.Success(revision);
-    }
-
-    private static Result<void,string> BuildCrypto(string language,
-        string sdk,
-        string pin,
-        string work,
-        string target,
-        CancellationToken token) {
-        string provider = work + "/provider-inputs/crypto";
-        string artifact = try Command.Digest(provider + "/lib/libpipelang_crypto.a", token);
-        string lockPin = try Command.Digest(provider + "/Cargo.lock", token);
-        string header = try Command.Digest(provider + "/include/pipelang_crypto_stream.h", token);
-        string receipt = work + "/crypto-receipt.json";
-        var encoded = try CryptoReceiptJsonCodec.EncodeOwned(CryptoReceipt(target, artifact, lockPin), 4096, false, token);
-        try File.WriteBytesAtomic(receipt, encoded, 4096, token);
-        string receiptPin = try Command.Digest(receipt, token);
-
-        string build = work + "/crypto-build";
-        string prefix = work + "/crypto";
-        try Command.Execute("/usr/bin/cmake", ["-S", language + "/modules/crypto-stream", "-B", build,
-            "-DCMAKE_PREFIX_PATH=" + sdk, "-DCMAKE_INSTALL_PREFIX=" + prefix,
-            "-DCMAKE_BUILD_TYPE=Release", "-DPIPELANG_CRYPTO_WITH_NATIVE_BINDING=ON",
-            "-DPIPELANG_CORE_MANIFEST_SHA256=" + pin, "-DPIPELANG_CRYPTO_PROVIDER_PREFIX=" + provider,
-            "-DPIPELANG_CRYPTO_PROVIDER_LIBRARY_SHA256=" + artifact,
-            "-DPIPELANG_CRYPTO_PROVIDER_HEADER_SHA256=" + header,
-            "-DPIPELANG_CRYPTO_PROVIDER_LOCK_SHA256=" + lockPin,
-            "-DPIPELANG_CRYPTO_PROVIDER_RECEIPT=" + receipt,
-            "-DPIPELANG_CRYPTO_PROVIDER_RECEIPT_SHA256=" + receiptPin], work, 60000, token);
-        try Command.Execute("/usr/bin/cmake", ["--build", build, "--parallel", "2"], work, 120000, token);
-        try Command.Execute("/usr/bin/cmake", ["--install", build], work, 30000, token);
-
-        string manifest = prefix + "/share/pipelang-crypto-stream/sdk-manifest.json";
-        string digest = try Command.Digest(manifest, token);
-        return Command.Execute(sdk + "/bin/pipelang-sdk-tool",
-            ["verify", "--prefix", prefix, "--manifest", manifest, "--sha256", digest], work, 30000, token);
     }
 
     private static Result<void,string> StageProject(string fixtures,
