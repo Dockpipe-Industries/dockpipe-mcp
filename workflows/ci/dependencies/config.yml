@@ -1,8 +1,22 @@
 name: dockpipe-mcp-ci-dependencies
-description: Build the pinned native CI dependencies.
+description: Restore the exact compiler and package tooling from the SDK release.
 docker_preflight: false
 steps:
   - id: install
     kind: host
     cwd: repo
-    cmd: sh workflows/ci/dependencies/assets/scripts/install.sh
+    cmd: >-
+      sh workflows/ci/dependencies/assets/scripts/restore-sdk.sh
+      "${PIPELANG_SHARED_SDK_PROOF:-$RUNNER_TEMP/pipelang-native}"
+  - id: export-prefix
+    kind: host
+    cwd: repo
+    cmd: >-
+      printf 'PIPELANG_SDK_PREFIX=%s/sdk\nDOCKPIPE_MCP_BUILD_DIR=%s/dockpipe-mcp-build\n'
+      "${PIPELANG_SHARED_SDK_PROOF:-$RUNNER_TEMP/pipelang-native}" "${RUNNER_TEMP:?}" >> "${GITHUB_ENV:?}"
+  - id: export-pin
+    kind: host
+    cwd: repo
+    cmd: >-
+      sha256sum < "${PIPELANG_SHARED_SDK_PROOF:-$RUNNER_TEMP/pipelang-native}/sdk/share/pipelang-model/sdk-manifest.json"
+      | awk '{ print "PIPELANG_SDK_MANIFEST_SHA256=" $1 }' >> "$GITHUB_ENV"

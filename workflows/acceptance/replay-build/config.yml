@@ -2,116 +2,6 @@ name: dockpipe-mcp-build-replay
 description: Build the pinned PipeServe driver and the MCP-owned acceptance fixtures.
 docker_preflight: false
 steps:
-  - id: private-workspace
-    kind: host
-    cwd: repo
-    cmd: mkdir -m 0700 -- "${REPLAY_ROOT:?}"
-  - id: prepare-bundle
-    kind: host
-    cwd: repo
-    cmd: mkdir -- "$REPLAY_ROOT/bundle"
-  - id: record-compiler
-    kind: host
-    cwd: repo
-    cmd: command -v c++ > "$REPLAY_ROOT/compiler"
-  - id: prepare-link-sdk
-    kind: host
-    cwd: repo
-    cmd: >-
-      bash .ci-pipelang/workflows/native.debug/assets/scripts/stage-runtime-sdk.sh
-      "${PIPELANG_SDK_PREFIX:?}/share/pipelang-model/native-application/pipelang-objectc"
-      "$PIPELANG_SDK_PREFIX/share/pipelang-model/native-application/libpipelang_native_app_runtime.a"
-      "$REPLAY_ROOT/link" "$REPLAY_ROOT/compiler" "$PIPELANG_SDK_PREFIX/bin/pipelang-sdk-tool"
-  - id: select-driver-libraries
-    kind: host
-    cwd: repo
-    cmd: >-
-      jq -n --arg pin "${PIPELANG_SDK_MANIFEST_SHA256:?}"
-      '{protocol: "pipelang.source-library-references.v1",
-      libraries: (["PipeLang.Native", "PipeLang.Processes", "PipeLang.Json"] |
-      map({sdk_library: ., sdk_manifest_sha256: $pin}))}'
-      > "$REPLAY_ROOT/driver-libraries.json"
-  - id: stage-pipeserve-driver
-    kind: host
-    cwd: repo
-    cmd: cp -R .ci-pipeserve/tooling/native-build "$REPLAY_ROOT/driver"
-  - id: stage-replay
-    kind: host
-    cwd: repo
-    cmd: cp workflows/acceptance/replay-build/src/*.pipe "$REPLAY_ROOT/driver/src/"
-  - id: compile-driver
-    kind: host
-    cwd: repo
-    cmd: >-
-      timeout --kill-after=5s 150s "$PIPELANG_SDK_PREFIX/bin/pipelang" build
-      --project-root "$REPLAY_ROOT/driver" --project-entry McpReplayEntry.pipe
-      --source-libraries "$REPLAY_ROOT/driver-libraries.json" --sdk-prefix "$PIPELANG_SDK_PREFIX"
-      --sdk-manifest "$PIPELANG_SDK_PREFIX/share/pipelang-model/sdk-manifest.json"
-      --sdk-manifest-sha256 "$PIPELANG_SDK_MANIFEST_SHA256"
-      --link-sdk "$REPLAY_ROOT/link" --link-sdk-sha256 "$(cat "$REPLAY_ROOT/link/link-sdk.sha256")"
-      --llc /usr/bin/llc --linker /usr/bin/ld
-      --target "$(jq -er --arg arch "$(uname -m)" '.[$arch]' workflows/build/managed/targets.json)"
-      --profile release --entry PipeServe.Build.McpReplayEntry.Run --output "$REPLAY_ROOT/bundle/native-build"
-  - id: prepare-crypto-and-fixtures
-    kind: host
-    cwd: repo
-    cmd: >-
-      timeout --kill-after=5s 1200s "$REPLAY_ROOT/bundle/native-build" mcp-prepare
-      "$PWD" "$PIPELANG_SDK_PREFIX" "$PIPELANG_SDK_MANIFEST_SHA256" "$REPLAY_ROOT" "$(command -v rustup)"
-  - id: rustls-inventory
-    kind: host
-    cwd: repo
-    cmd: >-
-      env -C "$REPLAY_ROOT/provider-inputs/rustls" sha256sum include/rustls.h lib/librustls_ffi.a
-      > "$REPLAY_ROOT/provider-inputs/rustls/SHA256SUMS"
-  - id: crypto-inventory
-    kind: host
-    cwd: repo
-    cmd: >-
-      env -C "$REPLAY_ROOT/provider-inputs/crypto" sha256sum
-      include/pipelang_crypto.h include/pipelang_crypto_stream.h lib/libpipelang_crypto.a Cargo.lock
-      > "$REPLAY_ROOT/provider-inputs/crypto/SHA256SUMS"
-  - id: download-openssl
-    kind: host
-    cwd: repo
-    cmd: >-
-      curl --proto =https --proto-redir =https --fail --show-error --silent --location --retry 3 --max-time 180
-      https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz
-      --output "$REPLAY_ROOT/openssl-3.5.10.tar.gz"
-  - id: build-openssl
-    kind: host
-    cwd: repo
-    cmd: >-
-      env -C "$PWD/.ci-pipelang" PIPELANG_TLS_NATIVE_RUNNER="$PIPELANG_SDK_PREFIX/bin/pipelang-contained"
-      PIPELANG_TLS_RUNNER_SHA256="$(sha256sum < "$PIPELANG_SDK_PREFIX/bin/pipelang-contained" | cut -d' ' -f1)"
-      PIPELANG_TLS_OPENSSL_ARCHIVE="$REPLAY_ROOT/openssl-3.5.10.tar.gz"
-      PIPELANG_TLS_PROVIDER_PROOF="$REPLAY_ROOT/openssl"
-      /bin/bash workflows/tls.stream/assets/scripts/static-provider.sh
-  - id: qualify-tls
-    kind: host
-    cwd: repo
-    cmd: >-
-      env -C "$PWD/.ci-pipelang" PIPELANG_TLS_SDK_PREFIX="$PIPELANG_SDK_PREFIX"
-      PIPELANG_TLS_SDK_SHA256="$PIPELANG_SDK_MANIFEST_SHA256" PIPELANG_TLS_LLC=/usr/bin/llc
-      PIPELANG_TLS_STREAM_PROOF="$REPLAY_ROOT/tls"
-      PIPELANG_TLS_PROVIDER="$(printf '%s' "${MCP_PROVIDER:?}" | tr '[:upper:]' '[:lower:]')"
-      PIPELANG_TLS_RUNNER_SHA256="$(sha256sum < "$PIPELANG_SDK_PREFIX/bin/pipelang-contained" | cut -d' ' -f1)"
-      PIPELANG_TLS_OPENSSL_ROOT="$REPLAY_ROOT/openssl/install"
-      PIPELANG_TLS_OPENSSL_SSL_SHA256="$(sha256sum < "$REPLAY_ROOT/openssl/install/lib/libssl.a" | cut -d' ' -f1)"
-      PIPELANG_TLS_OPENSSL_CRYPTO_SHA256="$(sha256sum < "$REPLAY_ROOT/openssl/install/lib/libcrypto.a" | cut -d' ' -f1)"
-      PIPELANG_TLS_RUSTLS_LINKER=/usr/bin/ld.lld
-      PIPELANG_TLS_RUSTLS_LINKER_SHA256="$(sha256sum < /usr/bin/ld.lld | cut -d' ' -f1)"
-      PIPELANG_TLS_RUSTLS_PREFIX="$REPLAY_ROOT/provider-inputs/rustls"
-      PIPELANG_TLS_CRYPTO_PREFIX="$REPLAY_ROOT/provider-inputs/crypto"
-      PIPELANG_TLS_RUSTLS_SUMS_SHA256="$(sha256sum < "$REPLAY_ROOT/provider-inputs/rustls/SHA256SUMS" | cut -d' ' -f1)"
-      PIPELANG_TLS_CRYPTO_SUMS_SHA256="$(sha256sum < "$REPLAY_ROOT/provider-inputs/crypto/SHA256SUMS" | cut -d' ' -f1)"
-      /bin/bash workflows/tls.stream/assets/scripts/handoff.sh
-  - id: select-qualified-manifest
-    kind: host
-    cwd: repo
-    cmd: >-
-      cp "$REPLAY_ROOT/tls/$(jq -er --arg provider "$MCP_PROVIDER" '.[$provider]'
-      workflows/acceptance/replay-build/assets/providers.json)" "$REPLAY_ROOT/tls/provider/native.json"
   - id: record-replay-inputs
     kind: host
     cwd: repo
@@ -120,9 +10,9 @@ steps:
       "$REPLAY_ROOT/link" "$(cat "$REPLAY_ROOT/link/link-sdk.sha256")" /usr/bin/llc /usr/bin/ld.lld
       /usr/bin/openssl "$MCP_PROVIDER" "$REPLAY_ROOT/tls/provider"
       "$(sha256sum < "$REPLAY_ROOT/tls/provider/native.json" | cut -d' ' -f1)"
-      "$REPLAY_ROOT/bundle/fixtures" "${PIPESERVE_PREFIX:?}"
-      "$REPLAY_ROOT/crypto/share/pipelang-crypto-stream/standalone"
-      "$(sha256sum < "$REPLAY_ROOT/crypto/share/pipelang-crypto-stream/standalone/library.json" | cut -d' ' -f1)"
+      "$REPLAY_ROOT/bundle/fixtures" "$REPLAY_ROOT/installed"
+      "$PWD/.ci-pipelang/modules/crypto-stream/standalone"
+      "$(sha256sum < "$PWD/.ci-pipelang/modules/crypto-stream/standalone/library.json" | cut -d' ' -f1)"
       "$REPLAY_ROOT/crypto/lib/pipelang-crypto-native.json"
       "$(sha256sum < "$REPLAY_ROOT/crypto/lib/pipelang-crypto-native.json" | cut -d' ' -f1)"
       > "$REPLAY_ROOT/replay.conf"

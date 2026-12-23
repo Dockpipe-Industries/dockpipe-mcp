@@ -3,12 +3,12 @@ module Dockpipe.Mcp.Build;
 
 /// <summary>Compiles and links the managed MCP application through the installed PipeLang CLI.</summary>
 public Class NativeApplication {
-    /// <summary>Let the SDK restore and verify the locked graph during the build.</summary>
+    /// <summary>Restores the locked graph and stages a new application directory.</summary>
     /// <param name="inputs">Installed toolchain and native provider identities.</param>
     /// <param name="sourceRoot">Fresh project-relative directory of application sources.</param>
     /// <param name="origin">Public HTTPS, offline cache or absolute mounted registry path.</param>
     /// <param name="token">Cancels the compiler and its child processes.</param>
-    /// <returns>Success after linking, cancellation or the SDK diagnostic.</returns>
+    /// <returns>Success after verified staging, cancellation or the SDK diagnostic.</returns>
     public static Result<void,string> Compile(NativeInputs inputs,
         string sourceRoot,
         string origin,
@@ -17,6 +17,7 @@ public Class NativeApplication {
         Array<string> options = [
             "build", "--project-root", project, "--source-root", sourceRoot,
             "--project-entry", "McpHost.pipe", "--entry", "Dockpipe.Mcp.Host.McpHost.Run",
+            "--process-entry", "--stage", "application.json",
             "--resource-budget", inputs.Repository + "/native-host/compiler-budget.json",
             "--sdk-prefix", inputs.Sdk,
             "--sdk-manifest", inputs.Sdk + "/share/pipelang-model/sdk-manifest.json",
@@ -26,7 +27,7 @@ public Class NativeApplication {
             "--native-dependencies", inputs.Provider,
             "--native-dependencies-sha256", inputs.ProviderDigest,
             "--target", inputs.Target, "--profile", "release",
-            "--output", inputs.Directory + "/native-bin/dockpipe-mcp-native"
+            "--output", inputs.Directory + "/native-bin"
         ];
 
         var arguments = try WithOrigin(options, origin);

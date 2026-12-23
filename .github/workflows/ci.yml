@@ -53,7 +53,7 @@ jobs:
 
           diff -u .github/legacy-sources.txt "$inventory"
 
-          # Apart from the exact CMake migration below, the inventory can only shrink.
+          # The inventory can only shrink.
           parent=$(git rev-parse --verify HEAD^1)
           baseline=.github/legacy-sources.txt
           if git cat-file -e "$parent:$baseline" 2>/dev/null; then
@@ -61,13 +61,7 @@ jobs:
             LC_ALL=C sort "$RUNNER_TEMP/previous-sources" > "$RUNNER_TEMP/previous-sorted"
             LC_ALL=C sort "$inventory" > "$RUNNER_TEMP/current-sorted"
             LC_ALL=C comm -13 "$RUNNER_TEMP/previous-sorted" "$RUNNER_TEMP/current-sorted" > "$RUNNER_TEMP/additions"
-            # The inventory diff above must match the tree. Only this exact pair of
-            # complete inventories admits the CMake changes for the PipeLang host.
-            previous=$(git hash-object "$RUNNER_TEMP/previous-sources")
-            current=$(git hash-object "$inventory")
-            if [[ -s "$RUNNER_TEMP/additions" &&
-                  ( "$previous" != "00402ba3b4f8391a57d1cc1772a681785dd369f4" ||
-                    "$current" != "24d12dbc0a15af35ca1093c3f5c2e509a3d66ef0" ) ]]; then
+            if [[ -s "$RUNNER_TEMP/additions" ]]; then
               echo 'New or modified compatibility sources are prohibited' >&2
               cat "$RUNNER_TEMP/additions" >&2
               exit 1
@@ -85,7 +79,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Install checksum-pinned DockPipe
-        run: cmake -DOUTPUT_DIRECTORY="$RUNNER_TEMP/dockpipe" -P tooling/bootstrap-dockpipe.cmake
+        uses: ./.github/actions/bootstrap
       - name: Check repository and select qualification
         id: select
         env:
@@ -125,6 +119,7 @@ jobs:
           }
           emit_pin pipeserve PIPESERVE
           emit_pin pipelang PIPELANG
+          emit_pin pipelang_tls PIPELANG_TLS
           emit_pin dockpipe_runtime DOCKPIPE_RUNTIME
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -140,6 +135,12 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          repository: Dockpipe-Industries/pipelang
+          ref: ${{ steps.pins.outputs.pipelang_tls }}
+          path: .ci-pipelang-tls
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
           repository: Dockpipe-Industries/dockpipe
           ref: ${{ steps.pins.outputs.dockpipe_runtime }}
           path: .ci-dockpipe
@@ -151,7 +152,7 @@ jobs:
       - name: Prepare the native toolchain
         run: |
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends cmake curl g++ jq libcurl4-openssl-dev libssl-dev openssl ripgrep strace
+          sudo apt-get install --yes --no-install-recommends make curl g++ jq libcurl4-openssl-dev libssl-dev openssl ripgrep strace
           sudo loginctl enable-linger "$(id -un)"
           sudo systemctl start "user@$(id -u).service"
           echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
@@ -210,13 +211,18 @@ jobs:
           fi
           echo 'DOCKPIPE_MCP_TEST_CHROMIUM=/opt/google/chrome/chrome' >> "$GITHUB_ENV"
       - name: Install checksum-pinned DockPipe
-        run: cmake -DOUTPUT_DIRECTORY="$RUNNER_TEMP/dockpipe" -P tooling/bootstrap-dockpipe.cmake
+        uses: ./.github/actions/bootstrap
       - name: Build the locked native dependencies
         run: '"$DOCKPIPE_BIN" --workflow-file workflows/ci/dependencies/config.yml'
-      - name: Build the MCP replay and shared native inputs
-        timeout-minutes: 50
+      - name: Qualify upstream PipeLang TLS providers
+        timeout-minutes: 45
         run: |
           export REPLAY_ROOT="$RUNNER_TEMP/mcp-replay"
+          "$DOCKPIPE_BIN" --workflow-file workflows/ci/providers/config.yml
+          echo "REPLAY_ROOT=$REPLAY_ROOT" >> "$GITHUB_ENV"
+      - name: Build the MCP replay and shared native inputs
+        timeout-minutes: 8
+        run: |
           "$DOCKPIPE_BIN" --workflow-file workflows/acceptance/replay-build/config.yml
           bundle="$REPLAY_ROOT/bundle"
           {
@@ -233,12 +239,10 @@ jobs:
             echo "PIPELANG_LINK_SDK_SHA256=$(cat "$replay/link/link-sdk.sha256")"
             echo "PIPELANG_LLC=/usr/bin/llc"
             echo "PIPELANG_LINKER=/usr/bin/ld.lld"
-            echo "OPENSSL_ROOT_DIR=$replay/openssl/install"
-            echo "CMAKE_PREFIX_PATH=$replay/openssl/install"
             echo "DOCKPIPE_MCP_APPLICATION_DEPENDENCIES=$native"
             echo "DOCKPIPE_MCP_APPLICATION_DEPENDENCIES_SHA256=$(sha256sum < "$native" | cut -d' ' -f1)"
           } >> "$GITHUB_ENV"
-      - name: Build the locked application through PipeLang without CMake
+      - name: Build the locked single-process PipeLang application
         run: |
           trace="$RUNNER_TEMP/application.exec"
           strace -f -e trace=execve,execveat -o "$trace" \
@@ -249,6 +253,8 @@ jobs:
             exit 1
           fi
           test ! -e "$DOCKPIPE_MCP_BUILD_DIR/CMakeCache.txt"
+          grep -Fq -- '"--process-entry", "--stage", "application.json"' "$trace"
+          test ! -e "$DOCKPIPE_MCP_BUILD_DIR/native-bin/dockpipe-mcp-native"
           "$DOCKPIPE_MCP_BUILD_DIR/native-bin/dockpipe-mcp" --version
       - name: Verify relocated warm and disconnected installs
         run: '"$DOCKPIPE_BIN" --workflow-file workflows/ci/restore/config.yml'
@@ -262,9 +268,15 @@ jobs:
           } >> "$GITHUB_ENV"
       - name: Test and package through DockPipe
         run: |
-          "$DOCKPIPE_BIN" --workflow-file workflows/test/config.yml
-          grep -Fx 'DOCKPIPE_MCP_BUILD_NATIVE_HOST:BOOL=ON' "$DOCKPIPE_MCP_BUILD_DIR/CMakeCache.txt"
-          "$DOCKPIPE_BIN" --workflow-file workflows/package/config.yml
+          for workflow in test package; do
+            trace="$RUNNER_TEMP/$workflow.exec"
+            strace -f -e trace=execve,execveat -o "$trace" \
+              "$DOCKPIPE_BIN" --workflow-file "workflows/$workflow/config.yml"
+            if grep -Eq '"([^"]*/)?(cmake|ctest|cpack)"' "$trace"; then
+              echo "Unexpected build tool in $workflow" >&2
+              exit 1
+            fi
+          done
       - name: Build the pinned REST-only DockPipe backend
         timeout-minutes: 15
         run: '"$DOCKPIPE_BIN" --workflow-file workflows/acceptance/bootstrap/config.yml'

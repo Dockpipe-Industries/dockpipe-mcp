@@ -39,14 +39,15 @@ public Class ApplicationInputs {
         string modules = language + "/modules";
         string include = "-I" + sdk + "/include";
         try Command.Execute("/usr/bin/c++", ["-std=c++20", "-O2", "-ffunction-sections", "-fdata-sections",
-            include, "-c", modules + "/platform/native-binding/Platform.cpp", "-o", "platform.o"],
+            "-DPIPELANG_APPLICATION_PROVIDER", include, "-c", modules + "/platform/native-binding/Platform.cpp", "-o", "platform.o"],
             output, 60000, token);
 
-        // Export only the three platform calls required by the launcher contract.
+        // Export only the platform calls used by the MCP process.
         var operations = List<string>.Empty();
         operations.Add("environment_value");
         operations.Add("current_executable");
         operations.Add("write_stdout");
+        operations.Add("write_stderr");
 
         try Command.Execute("/usr/bin/ld", ["-r", "--gc-sections",
             "-u", "pipelang_dependency_v1_environment_value",
@@ -55,6 +56,8 @@ public Class ApplicationInputs {
             "-u", "pipelang_dependency_signature_v1_current_executable",
             "-u", "pipelang_dependency_v1_write_stdout",
             "-u", "pipelang_dependency_signature_v1_write_stdout",
+            "-u", "pipelang_dependency_v1_write_stderr",
+            "-u", "pipelang_dependency_signature_v1_write_stderr",
             "platform.o", "-o", "bounded.o"], output, 15000, token);
         model.archives.Add(try Archive(output, "bounded", operations, token));
 
