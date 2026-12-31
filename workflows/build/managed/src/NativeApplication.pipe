@@ -18,7 +18,7 @@ public Class NativeApplication {
             "build", "--project-root", project, "--source-root", sourceRoot,
             "--project-entry", "McpHost.pipe", "--entry", "Dockpipe.Mcp.Host.McpHost.Run",
             "--process-entry", "--stage", "application.json",
-            "--print-package-effects", "--target-capabilities", "host,native,network,filesystem",
+            "--print-package-effects", "--target-capabilities", "host,native,network,filesystem,synchronization",
             "--resource-budget", inputs.Repository + "/native-host/compiler-budget.json",
             "--sdk-prefix", inputs.Sdk,
             "--sdk-manifest", inputs.Sdk + "/share/pipelang-model/sdk-manifest.json",

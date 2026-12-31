@@ -58,14 +58,50 @@ public Class ReplayDependencies {
         try StageArchives(crypto, standalone.archives, directory, token);
         foreach (ApplicationArchive archive in standalone.archives) {
             // Rustls already includes the Rust provider. Keep only the stream binding in this lane.
-            if (provider != "Rustls" || archive.path != "libpipelang_crypto_standalone_provider.a")
+            if (provider != "Rustls" || archive.path != "libpipelang_crypto_standalone_provider.a") {
                 merged.archives.Add(archive);
+                if (archive.operations.Count > 0)
+                    merged = try IncludeServices(merged, sdk, "crypto.json", archive.operations, token);
+            }
         }
 
         string descriptor = directory + "/native.json";
         var encoded = try ApplicationDependenciesJsonCodec.EncodeOwned(merged, 65536, false, token);
         try File.WriteBytesAtomic(descriptor, encoded, 65536, token);
         return Result<string,string>.Success(descriptor);
+    }
+
+    /// <summary>Copy exactly one SDK declaration for each selected export or fail closed.</summary>
+    /// <param name="model">Staged dependency graph for this build.</param>
+    /// <param name="sdk">Verified installation prefix.</param>
+    /// <param name="inventory">SDK crypto or platform manifest filename.</param>
+    /// <param name="operations">Operations exported by the newly added archive.</param>
+    /// <param name="token">Cancels reads or decoding.</param>
+    /// <returns>Success after selection, cancellation or an inventory mismatch.</returns>
+    public static Result<ApplicationDependencies,string> IncludeServices(ApplicationDependencies model,
+        string sdk,
+        string inventory,
+        List<string> operations,
+        CancellationToken token) {
+        string path = "${sdk}/share/pipelang-model/native-application/${inventory}";
+        var bytes = try File.ReadBytes(path, 65536, token);
+        var limits = new JsonReadLimits { inputBytes = 65536 };
+        var catalog = try SdkOperationsJsonCodec.DecodeOwned(bytes, limits, true, token);
+        if (catalog.target != model.target || catalog.abi != model.abi)
+            return Result<ApplicationDependencies,string>.Failure("incompatible SDK operation inventory");
+
+        foreach (string name in operations) {
+            int matches = 0;
+            foreach (OperationCapability row in catalog.operation_capabilities) {
+                if (row.operation == name) {
+                    matches = matches + 1;
+                    model.operation_capabilities.Add(row);
+                }
+            }
+            if (matches != 1)
+                return Result<ApplicationDependencies,string>.Failure("expected one SDK declaration for ${name}");
+        }
+        return Result<ApplicationDependencies,string>.Success(model);
     }
 
     private static Result<void,string> StageArchives(string descriptor,

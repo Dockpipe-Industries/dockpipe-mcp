@@ -60,6 +60,7 @@ public Class ApplicationInputs {
             "-u", "pipelang_dependency_signature_v1_write_stderr",
             "platform.o", "-o", "bounded.o"], output, 15000, token);
         model.archives.Add(try Archive(output, "bounded", operations, token));
+        model = try ReplayDependencies.IncludeServices(model, sdk, "platform.json", operations, token);
 
         try Command.Execute("/usr/bin/c++", ["-std=c++20", "-O2", include,
             "-I" + replay + "/openssl/install/include", "-c",
@@ -68,6 +69,7 @@ public Class ApplicationInputs {
         var comparison = List<string>.Empty();
         comparison.Add("digest_equal_256");
         model.archives.Add(try Archive(output, "comparison", comparison, token));
+        model = try ReplayDependencies.IncludeServices(model, sdk, "crypto.json", comparison, token);
 
         // The digest comparison binding always needs libcrypto, including with Rustls transport.
         if (inputs.provider == "Rustls") {
