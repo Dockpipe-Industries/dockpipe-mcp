@@ -26,7 +26,7 @@ public Class McpApplication : IHttpApplication {
     /// <param name="port">Actual port selected by PipeServe, including for ephemeral listeners.</param>
     public void SetListenerPort(int port) {
         listenerPort = port;
-        authority = "127.0.0.1:" + string.FromInt(port);
+        authority = "127.0.0.1:${port}";
     }
 
     private static Result<HttpResponse,string> Unauthorized() {
@@ -55,7 +55,7 @@ public Class McpApplication : IHttpApplication {
         if (listenerPort == 0 || !request.headers.ContainsKey("host") || request.headers.At("host") != authority)
             return Reject(403, "invalid Host\n");
 
-        if (request.headers.ContainsKey("origin") && request.headers.At("origin") != "https://" + authority)
+        if (request.headers.ContainsKey("origin") && request.headers.At("origin") != "https://${authority}")
             return Reject(403, "invalid Origin\n");
 
         if (request.path != "/mcp" && !string.StartsWith(request.path, "/mcp?"))

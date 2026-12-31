@@ -18,6 +18,7 @@ public Class NativeApplication {
             "build", "--project-root", project, "--source-root", sourceRoot,
             "--project-entry", "McpHost.pipe", "--entry", "Dockpipe.Mcp.Host.McpHost.Run",
             "--process-entry", "--stage", "application.json",
+            "--print-package-effects", "--target-capabilities", "host,native,network,filesystem",
             "--resource-budget", inputs.Repository + "/native-host/compiler-budget.json",
             "--sdk-prefix", inputs.Sdk,
             "--sdk-manifest", inputs.Sdk + "/share/pipelang-model/sdk-manifest.json",
@@ -32,7 +33,8 @@ public Class NativeApplication {
 
         var arguments = try WithOrigin(options, origin);
         string output = try Build.RunTool(inputs.Sdk + "/bin/pipelang", arguments, project, 600000, token);
-        return Result<void,string>.Success();
+        return File.WriteBytesAtomic(inputs.Directory + "/package-effects.json",
+            ByteBuffer.FromUtf8(output), 262144, token);
     }
 
     private static Result<Array<string>,string> WithOrigin(Array<string> options,

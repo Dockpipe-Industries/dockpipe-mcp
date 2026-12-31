@@ -58,11 +58,10 @@ then exercises the listener. Packaging requires the tested hashes.
 
 Run `workflows/ci/providers/config.yml` before compiling the replay.
 This step qualifies the upstream providers in PipeLang's own build environment.
-Check out the separate `PIPELANG_TLS` revision at `.ci-pipelang-tls`.
+Use the same verified `PIPELANG` checkout at `.ci-pipelang` for the provider and the compiler.
 [PipeLang #337](https://github.com/Dockpipe-Industries/pipelang/pull/337)
 supplies the provider handoff, header inventory, refusal checks and execution
-audits. Keep `.ci-pipelang` on the published `PIPELANG` revision for link and
-crypto inputs. Reunify those pins after a release includes the handoff.
+audits. The same revision supplies link and crypto inputs.
 MCP's build, test and package workflows consume prepared inputs.
 
 Build the compiled replay through `workflows/acceptance/replay-build/config.yml`.

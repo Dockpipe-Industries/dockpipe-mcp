@@ -16,7 +16,7 @@ public Class ToolCalls {
     /// <param name="runtimePort">Configured loopback service port.</param>
     public ToolCalls(JsonReader reader, int runtimePort) {
         this.reader = reader;
-        origin = "http://127.0.0.1:" + string.FromInt(runtimePort);
+        origin = "http://127.0.0.1:${runtimePort}";
     }
 
     private static WorkflowRead? Select(Operation operation) {

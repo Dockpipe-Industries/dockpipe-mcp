@@ -44,10 +44,14 @@ public Class McpHost {
         }
 
         var served = await Serve(options, cancellation);
-        if (served.IsFailure)
-            return Result<int,string>.Failure(served.Error);
-
-        return Result<int,string>.Success(0);
+        switch (served) {
+            case Failure(reason):
+                return Result<int,string>.Failure(reason);
+            case Cancelled:
+                return Result<int,string>.Success(0);
+            case Success:
+                return Result<int,string>.Success(0);
+        }
     }
 
     private static async Task<Result<void,string>> Serve(HostOptions options,
@@ -64,7 +68,7 @@ public Class McpHost {
             Loopback, options.listenerPort, credentials, TlsKeyExchange.Compatible, application, [options.fingerprint], cancellation);
         try {
             application.SetListenerPort(listener.Port());
-            string url = "https://127.0.0.1:" + string.FromInt(listener.Port()) + "\n";
+            string url = "https://127.0.0.1:${listener.Port()}\n";
             var packet = NativePacket(0, ByteBuffer.FromUtf8(url));
             var ready = await Native.CallAsync("write_stdout", packet, 0, cancellation);
             if (ready.IsCancelled)

@@ -119,7 +119,6 @@ jobs:
           }
           emit_pin pipeserve PIPESERVE
           emit_pin pipelang PIPELANG
-          emit_pin pipelang_tls PIPELANG_TLS
           emit_pin dockpipe_runtime DOCKPIPE_RUNTIME
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -132,12 +131,6 @@ jobs:
           repository: Dockpipe-Industries/pipelang
           ref: ${{ steps.pins.outputs.pipelang }}
           path: .ci-pipelang
-          persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          repository: Dockpipe-Industries/pipelang
-          ref: ${{ steps.pins.outputs.pipelang_tls }}
-          path: .ci-pipelang-tls
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -247,6 +240,8 @@ jobs:
           trace="$RUNNER_TEMP/application.exec"
           strace -f -e trace=execve,execveat -o "$trace" \
             "$DOCKPIPE_BIN" --workflow-file workflows/build/config.yml
+          cat "$DOCKPIPE_MCP_BUILD_DIR/package-effects.json"
+          cmp native-host/package-effects.json "$DOCKPIPE_MCP_BUILD_DIR/package-effects.json"
           grep -Eq '/bin/pipelang".*"build".*"--project-entry", "McpHost[.]pipe"' "$trace"
           if grep -Eq '"([^"]*/)?(cmake|ctest|cpack)"' "$trace"; then
             echo "CMake tools must stay outside the MCP application build" >&2
