@@ -39,7 +39,8 @@ public Class ApplicationInputs {
         string modules = language + "/modules";
         string include = "-I" + sdk + "/include";
         try Command.Execute("/usr/bin/c++", ["-std=c++20", "-O2", "-ffunction-sections", "-fdata-sections",
-            "-DPIPELANG_APPLICATION_PROVIDER", include, "-c", modules + "/platform/native-binding/Platform.cpp", "-o", "platform.o"],
+            "-DPIPELANG_APPLICATION_PROVIDER", include, "-I" + language + "/src/native/support/hash",
+            "-c", modules + "/platform/native-binding/Platform.cpp", "-o", "platform.o"],
             output, 60000, token);
 
         // Export only the platform calls used by the MCP process.
