@@ -1,0 +1,453 @@
+{
+  "operations": [
+    {
+      "descriptor_sha256": "b2fbb9c96fb4b13144b1870472166d3345cee835748db41c4c2bf0a68d496947",
+      "method": "DockPipe.WorkflowApi.CapabilityBody.Write",
+      "offset": 1122,
+      "requires": [
+        "host"
+      ],
+      "source": "libraries/DockPipe.WorkflowApi/CapabilityBody.pipe"
+    },
+    {
+      "descriptor_sha256": "b2fbb9c96fb4b13144b1870472166d3345cee835748db41c4c2bf0a68d496947",
+      "method": "DockPipe.WorkflowApi.WorkflowClient.pl_module_type_9",
+      "offset": 853,
+      "requires": [],
+      "source": "libraries/DockPipe.WorkflowApi/WorkflowClient.pipe"
+    },
+    {
+      "descriptor_sha256": "b2fbb9c96fb4b13144b1870472166d3345cee835748db41c4c2bf0a68d496947",
+      "method": "DockPipe.WorkflowApi.WorkflowClient.SnapshotAsync",
+      "offset": 4482,
+      "requires": [
+        "host",
+        "native",
+        "network",
+        "synchronization"
+      ],
+      "source": "libraries/DockPipe.WorkflowApi/WorkflowClient.pipe"
+    },
+    {
+      "descriptor_sha256": "b2fbb9c96fb4b13144b1870472166d3345cee835748db41c4c2bf0a68d496947",
+      "method": "DockPipe.WorkflowApi.WorkflowClient.ReadAsync",
+      "offset": 10164,
+      "requires": [
+        "host",
+        "native",
+        "network",
+        "synchronization"
+      ],
+      "source": "libraries/DockPipe.WorkflowApi/WorkflowClient.pipe"
+    },
+    {
+      "descriptor_sha256": "b2fbb9c96fb4b13144b1870472166d3345cee835748db41c4c2bf0a68d496947",
+      "method": "DockPipe.WorkflowApi.WorkflowClient.SubmitAsync",
+      "offset": 14364,
+      "requires": [
+        "host",
+        "native",
+        "network",
+        "synchronization"
+      ],
+      "source": "libraries/DockPipe.WorkflowApi/WorkflowClient.pipe"
+    },
+    {
+      "descriptor_sha256": "80b38727c46dd513ad6a3e9c9c504d36a9b626c614f2c2b4f72978e5b9b531f7",
+      "method": "PipeLang.Crypto.Comparison.DigestComparison.Equal256Async",
+      "offset": 800,
+      "requires": [
+        "native"
+      ],
+      "source": "libraries/PipeLang.Crypto.Comparison/DigestComparison.pipe"
+    },
+    {
+      "descriptor_sha256": "6e10afefa8cf00a0d577f29bc23b0b1ccf8e193156f3c49f28ff0fea2c99526a",
+      "method": "PipeLang.Crypto.Sha256.HashAsync",
+      "offset": 678,
+      "requires": [
+        "native"
+      ],
+      "source": "libraries/PipeLang.Crypto.Standalone/Sha256.pipe"
+    },
+    {
+      "descriptor_sha256": "1dff1c45694a9f9afe73c6691a10bc9a96178c37d3f1c86e27d48535dc96c6e6",
+      "method": "PipeLang.Encoding.Base64.Decode",
+      "offset": 730,
+      "requires": [],
+      "source": "libraries/PipeLang.Encoding/Base64.pipe"
+    },
+    {
+      "descriptor_sha256": "c14915c59330d956acb03d6b6cb7e42b420676b695876de36b4d6de87e597c82",
+      "method": "PipeLang.Tls.Tls.PrepareServerAsync",
+      "offset": 577,
+      "requires": [
+        "host",
+        "native",
+        "synchronization"
+      ],
+      "source": "libraries/PipeLang.Tls/Tls.pipe"
+    },
+    {
+      "descriptor_sha256": "c14915c59330d956acb03d6b6cb7e42b420676b695876de36b4d6de87e597c82",
+      "method": "PipeLang.Tls.Tls.ConnectAsync",
+      "offset": 5427,
+      "requires": [
+        "host",
+        "native",
+        "network",
+        "synchronization"
+      ],
+      "source": "libraries/PipeLang.Tls/Tls.pipe"
+    },
+    {
+      "descriptor_sha256": "c14915c59330d956acb03d6b6cb7e42b420676b695876de36b4d6de87e597c82",
+      "method": "PipeLang.Tls.Tls.AcceptAsync",
+      "offset": 7566,
+      "requires": [
+        "host",
+        "native",
+        "network",
+        "synchronization"
+      ],
+      "source": "libraries/PipeLang.Tls/Tls.pipe"
+    },
+    {
+      "descriptor_sha256": "c14915c59330d956acb03d6b6cb7e42b420676b695876de36b4d6de87e597c82",
+      "method": "PipeLang.Tls.Tls.ReadAsync",
+      "offset": 11887,
+      "requires": [
+        "host",
+        "native",
+        "network",
+        "synchronization"
+      ],
+      "source": "libraries/PipeLang.Tls/Tls.pipe"
+    },
+    {
+      "descriptor_sha256": "c14915c59330d956acb03d6b6cb7e42b420676b695876de36b4d6de87e597c82",
+      "method": "PipeLang.Tls.Tls.WriteAsync",
+      "offset": 14007,
+      "requires": [
+        "host",
+        "native",
+        "network",
+        "synchronization"
+      ],
+      "source": "libraries/PipeLang.Tls/Tls.pipe"
+    },
+    {
+      "descriptor_sha256": "c14915c59330d956acb03d6b6cb7e42b420676b695876de36b4d6de87e597c82",
+      "method": "PipeLang.Tls.Tls.CloseAsync",
+      "offset": 17159,
+      "requires": [
+        "host",
+        "native",
+        "network",
+        "synchronization"
+      ],
+      "source": "libraries/PipeLang.Tls/Tls.pipe"
+    },
+    {
+      "descriptor_sha256": "c14915c59330d956acb03d6b6cb7e42b420676b695876de36b4d6de87e597c82",
+      "method": "PipeLang.Tls.Tls.Abort",
+      "offset": 18257,
+      "requires": [
+        "native",
+        "network",
+        "synchronization"
+      ],
+      "source": "libraries/PipeLang.Tls/Tls.pipe"
+    },
+    {
+      "descriptor_sha256": "7ca225d87cbea1d5bde38092692fa1b6df0cd233e4ecac95dcc0e297e0107572",
+      "method": "PipeServe.Client.Native.HttpClient.SendAsync",
+      "offset": 1937,
+      "requires": [
+        "host",
+        "native",
+        "network",
+        "synchronization"
+      ],
+      "source": "libraries/PipeServe.Client.Native/HttpClient.pipe"
+    },
+    {
+      "descriptor_sha256": "7ca225d87cbea1d5bde38092692fa1b6df0cd233e4ecac95dcc0e297e0107572",
+      "method": "PipeServe.Client.Native.HttpClient.SendStreamAsync",
+      "offset": 4818,
+      "requires": [
+        "host",
+        "native",
+        "network",
+        "synchronization"
+      ],
+      "source": "libraries/PipeServe.Client.Native/HttpClient.pipe"
+    },
+    {
+      "descriptor_sha256": "80b0536e16a13376937ff51f4d8be7609fbc96fc5cb8a9c67e716e0b45dd4a26",
+      "method": "PipeServe.Client.ClientOriginPolicy.pl_project_object_pl_module_type_86",
+      "offset": 186,
+      "requires": [],
+      "source": "libraries/PipeServe.Client/ClientOriginPolicy.pipe"
+    },
+    {
+      "descriptor_sha256": "80b0536e16a13376937ff51f4d8be7609fbc96fc5cb8a9c67e716e0b45dd4a26",
+      "method": "PipeServe.Client.ClientOriginPolicy.Classify",
+      "offset": 540,
+      "requires": [],
+      "source": "libraries/PipeServe.Client/ClientOriginPolicy.pipe"
+    },
+    {
+      "descriptor_sha256": "80b0536e16a13376937ff51f4d8be7609fbc96fc5cb8a9c67e716e0b45dd4a26",
+      "method": "PipeServe.Client.ClientRequestPolicy.pl_project_object_pl_module_type_88",
+      "offset": 198,
+      "requires": [],
+      "source": "libraries/PipeServe.Client/ClientRequestPolicy.pipe"
+    },
+    {
+      "descriptor_sha256": "80b0536e16a13376937ff51f4d8be7609fbc96fc5cb8a9c67e716e0b45dd4a26",
+      "method": "PipeServe.Client.ClientRequestPolicy.ValidateRequest",
+      "offset": 1128,
+      "requires": [],
+      "source": "libraries/PipeServe.Client/ClientRequestPolicy.pipe"
+    },
+    {
+      "descriptor_sha256": "80b0536e16a13376937ff51f4d8be7609fbc96fc5cb8a9c67e716e0b45dd4a26",
+      "method": "PipeServe.Client.ClientRequestPolicy.AllowsIdentity",
+      "offset": 1725,
+      "requires": [],
+      "source": "libraries/PipeServe.Client/ClientRequestPolicy.pipe"
+    },
+    {
+      "descriptor_sha256": "80b0536e16a13376937ff51f4d8be7609fbc96fc5cb8a9c67e716e0b45dd4a26",
+      "method": "PipeServe.Client.ClientRequestPolicy.AllowsHeader",
+      "offset": 2368,
+      "requires": [],
+      "source": "libraries/PipeServe.Client/ClientRequestPolicy.pipe"
+    },
+    {
+      "descriptor_sha256": "f9840f4a047d9611a413cbb8dfc12f12ab896c2469f33fabb542f207b0d5fe44",
+      "method": "PipeServe.Http.HttpSyntax.pl_module_type_114",
+      "offset": 70,
+      "requires": [],
+      "source": "libraries/PipeServe.Host/HttpSyntax.pipe"
+    },
+    {
+      "descriptor_sha256": "f9840f4a047d9611a413cbb8dfc12f12ab896c2469f33fabb542f207b0d5fe44",
+      "method": "PipeServe.Http.HttpSyntax.LowerAscii",
+      "offset": 93,
+      "requires": [],
+      "source": "libraries/PipeServe.Host/HttpSyntax.pipe"
+    },
+    {
+      "descriptor_sha256": "f9840f4a047d9611a413cbb8dfc12f12ab896c2469f33fabb542f207b0d5fe44",
+      "method": "PipeServe.Http.HttpSyntax.TrimAscii",
+      "offset": 691,
+      "requires": [],
+      "source": "libraries/PipeServe.Host/HttpSyntax.pipe"
+    },
+    {
+      "descriptor_sha256": "f9840f4a047d9611a413cbb8dfc12f12ab896c2469f33fabb542f207b0d5fe44",
+      "method": "PipeServe.Hosting.Native.TlsHost.OpenAsync",
+      "offset": 1390,
+      "requires": [
+        "host",
+        "native",
+        "network",
+        "synchronization"
+      ],
+      "source": "libraries/PipeServe.Host/TlsHost.pipe"
+    },
+    {
+      "descriptor_sha256": "f9840f4a047d9611a413cbb8dfc12f12ab896c2469f33fabb542f207b0d5fe44",
+      "method": "PipeServe.Hosting.Native.TlsHost.Port",
+      "offset": 4065,
+      "requires": [],
+      "source": "libraries/PipeServe.Host/TlsHost.pipe"
+    },
+    {
+      "descriptor_sha256": "f9840f4a047d9611a413cbb8dfc12f12ab896c2469f33fabb542f207b0d5fe44",
+      "method": "PipeServe.Hosting.Native.TlsHost.ProcessNext",
+      "offset": 4501,
+      "requires": [
+        "host",
+        "native",
+        "network",
+        "synchronization"
+      ],
+      "source": "libraries/PipeServe.Host/TlsHost.pipe"
+    },
+    {
+      "descriptor_sha256": "f9840f4a047d9611a413cbb8dfc12f12ab896c2469f33fabb542f207b0d5fe44",
+      "method": "PipeServe.Hosting.Native.TlsHost.Close",
+      "offset": 4990,
+      "requires": [
+        "network"
+      ],
+      "source": "libraries/PipeServe.Host/TlsHost.pipe"
+    }
+  ],
+  "protocol": "pipelang.package-effects.v2",
+  "sdk_imports": [
+    {
+      "descriptor_sha256": "b2fbb9c96fb4b13144b1870472166d3345cee835748db41c4c2bf0a68d496947",
+      "module": "PipeLang.Json",
+      "offset": 76,
+      "sdk_descriptor_sha256": "2c91c6305d5cec5608921b2ac6213a3ae06545dc96549936cf10e81ea1170fc4",
+      "sdk_library": "PipeLang.Json",
+      "source": "libraries/DockPipe.WorkflowApi/ActionBody.pipe"
+    },
+    {
+      "descriptor_sha256": "b2fbb9c96fb4b13144b1870472166d3345cee835748db41c4c2bf0a68d496947",
+      "module": "PipeLang.Json",
+      "offset": 76,
+      "sdk_descriptor_sha256": "2c91c6305d5cec5608921b2ac6213a3ae06545dc96549936cf10e81ea1170fc4",
+      "sdk_library": "PipeLang.Json",
+      "source": "libraries/DockPipe.WorkflowApi/Capability.pipe"
+    },
+    {
+      "descriptor_sha256": "b2fbb9c96fb4b13144b1870472166d3345cee835748db41c4c2bf0a68d496947",
+      "module": "PipeLang.Json",
+      "offset": 76,
+      "sdk_descriptor_sha256": "2c91c6305d5cec5608921b2ac6213a3ae06545dc96549936cf10e81ea1170fc4",
+      "sdk_library": "PipeLang.Json",
+      "source": "libraries/DockPipe.WorkflowApi/CapabilityBody.pipe"
+    },
+    {
+      "descriptor_sha256": "b2fbb9c96fb4b13144b1870472166d3345cee835748db41c4c2bf0a68d496947",
+      "module": "PipeLang.Json",
+      "offset": 76,
+      "sdk_descriptor_sha256": "2c91c6305d5cec5608921b2ac6213a3ae06545dc96549936cf10e81ea1170fc4",
+      "sdk_library": "PipeLang.Json",
+      "source": "libraries/DockPipe.WorkflowApi/CapabilityList.pipe"
+    },
+    {
+      "descriptor_sha256": "b2fbb9c96fb4b13144b1870472166d3345cee835748db41c4c2bf0a68d496947",
+      "module": "PipeLang.Json",
+      "offset": 76,
+      "sdk_descriptor_sha256": "2c91c6305d5cec5608921b2ac6213a3ae06545dc96549936cf10e81ea1170fc4",
+      "sdk_library": "PipeLang.Json",
+      "source": "libraries/DockPipe.WorkflowApi/CapabilityMetadata.pipe"
+    },
+    {
+      "descriptor_sha256": "b2fbb9c96fb4b13144b1870472166d3345cee835748db41c4c2bf0a68d496947",
+      "module": "PipeLang.Json",
+      "offset": 76,
+      "sdk_descriptor_sha256": "2c91c6305d5cec5608921b2ac6213a3ae06545dc96549936cf10e81ea1170fc4",
+      "sdk_library": "PipeLang.Json",
+      "source": "libraries/DockPipe.WorkflowApi/SubmissionContract.pipe"
+    },
+    {
+      "descriptor_sha256": "b2fbb9c96fb4b13144b1870472166d3345cee835748db41c4c2bf0a68d496947",
+      "module": "PipeLang.Json",
+      "offset": 76,
+      "sdk_descriptor_sha256": "2c91c6305d5cec5608921b2ac6213a3ae06545dc96549936cf10e81ea1170fc4",
+      "sdk_library": "PipeLang.Json",
+      "source": "libraries/DockPipe.WorkflowApi/WorkflowClient.pipe"
+    },
+    {
+      "descriptor_sha256": "b2fbb9c96fb4b13144b1870472166d3345cee835748db41c4c2bf0a68d496947",
+      "module": "PipeLang.Json",
+      "offset": 76,
+      "sdk_descriptor_sha256": "2c91c6305d5cec5608921b2ac6213a3ae06545dc96549936cf10e81ea1170fc4",
+      "sdk_library": "PipeLang.Json",
+      "source": "libraries/DockPipe.WorkflowApi/WorkflowError.pipe"
+    },
+    {
+      "descriptor_sha256": "b2fbb9c96fb4b13144b1870472166d3345cee835748db41c4c2bf0a68d496947",
+      "module": "PipeLang.Json",
+      "offset": 76,
+      "sdk_descriptor_sha256": "2c91c6305d5cec5608921b2ac6213a3ae06545dc96549936cf10e81ea1170fc4",
+      "sdk_library": "PipeLang.Json",
+      "source": "libraries/DockPipe.WorkflowApi/WorkflowReadContract.pipe"
+    },
+    {
+      "descriptor_sha256": "b2fbb9c96fb4b13144b1870472166d3345cee835748db41c4c2bf0a68d496947",
+      "module": "PipeLang.Json",
+      "offset": 76,
+      "sdk_descriptor_sha256": "2c91c6305d5cec5608921b2ac6213a3ae06545dc96549936cf10e81ea1170fc4",
+      "sdk_library": "PipeLang.Json",
+      "source": "libraries/DockPipe.WorkflowApi/WorkflowReply.pipe"
+    },
+    {
+      "descriptor_sha256": "6e10afefa8cf00a0d577f29bc23b0b1ccf8e193156f3c49f28ff0fea2c99526a",
+      "module": "PipeLang.Native",
+      "offset": 104,
+      "sdk_descriptor_sha256": "db636658da19c357fc541fdded1d40a5ef79fadd71e8d6eda2c01beb02ce087f",
+      "sdk_library": "PipeLang.Native",
+      "source": "libraries/PipeLang.Crypto.Standalone/Sha256.pipe"
+    },
+    {
+      "descriptor_sha256": "80b38727c46dd513ad6a3e9c9c504d36a9b626c614f2c2b4f72978e5b9b531f7",
+      "module": "PipeLang.Native",
+      "offset": 115,
+      "sdk_descriptor_sha256": "db636658da19c357fc541fdded1d40a5ef79fadd71e8d6eda2c01beb02ce087f",
+      "sdk_library": "PipeLang.Native",
+      "source": "libraries/PipeLang.Crypto.Comparison/DigestComparison.pipe"
+    },
+    {
+      "descriptor_sha256": "7ca225d87cbea1d5bde38092692fa1b6df0cd233e4ecac95dcc0e297e0107572",
+      "module": "PipeLang.Networking",
+      "offset": 79,
+      "sdk_descriptor_sha256": "732e9856b416d79a54982c912db4ad74243c9271b7a95abba2794d51ba6682b7",
+      "sdk_library": "PipeLang.Networking",
+      "source": "libraries/PipeServe.Client.Native/ClientConnection.pipe"
+    },
+    {
+      "descriptor_sha256": "7ca225d87cbea1d5bde38092692fa1b6df0cd233e4ecac95dcc0e297e0107572",
+      "module": "PipeLang.Tls",
+      "offset": 107,
+      "sdk_descriptor_sha256": "c14915c59330d956acb03d6b6cb7e42b420676b695876de36b4d6de87e597c82",
+      "sdk_library": "PipeLang.Tls",
+      "source": "libraries/PipeServe.Client.Native/ClientConnection.pipe"
+    },
+    {
+      "descriptor_sha256": "7ca225d87cbea1d5bde38092692fa1b6df0cd233e4ecac95dcc0e297e0107572",
+      "module": "PipeLang.Native",
+      "offset": 79,
+      "sdk_descriptor_sha256": "db636658da19c357fc541fdded1d40a5ef79fadd71e8d6eda2c01beb02ce087f",
+      "sdk_library": "PipeLang.Native",
+      "source": "libraries/PipeServe.Client.Native/ClientRoute.pipe"
+    },
+    {
+      "descriptor_sha256": "7ca225d87cbea1d5bde38092692fa1b6df0cd233e4ecac95dcc0e297e0107572",
+      "module": "PipeLang.Networking",
+      "offset": 79,
+      "sdk_descriptor_sha256": "732e9856b416d79a54982c912db4ad74243c9271b7a95abba2794d51ba6682b7",
+      "sdk_library": "PipeLang.Networking",
+      "source": "libraries/PipeServe.Client.Native/HttpClient.pipe"
+    },
+    {
+      "descriptor_sha256": "7ca225d87cbea1d5bde38092692fa1b6df0cd233e4ecac95dcc0e297e0107572",
+      "module": "PipeLang.Tls",
+      "offset": 107,
+      "sdk_descriptor_sha256": "c14915c59330d956acb03d6b6cb7e42b420676b695876de36b4d6de87e597c82",
+      "sdk_library": "PipeLang.Tls",
+      "source": "libraries/PipeServe.Client.Native/HttpClient.pipe"
+    },
+    {
+      "descriptor_sha256": "f9840f4a047d9611a413cbb8dfc12f12ab896c2469f33fabb542f207b0d5fe44",
+      "module": "PipeLang.Tls",
+      "offset": 80,
+      "sdk_descriptor_sha256": "c14915c59330d956acb03d6b6cb7e42b420676b695876de36b4d6de87e597c82",
+      "sdk_library": "PipeLang.Tls",
+      "source": "libraries/PipeServe.Host/TlsHost.pipe"
+    },
+    {
+      "descriptor_sha256": "f9840f4a047d9611a413cbb8dfc12f12ab896c2469f33fabb542f207b0d5fe44",
+      "module": "PipeLang.Networking",
+      "offset": 80,
+      "sdk_descriptor_sha256": "732e9856b416d79a54982c912db4ad74243c9271b7a95abba2794d51ba6682b7",
+      "sdk_library": "PipeLang.Networking",
+      "source": "libraries/PipeServe.Host/TlsTransport.pipe"
+    },
+    {
+      "descriptor_sha256": "f9840f4a047d9611a413cbb8dfc12f12ab896c2469f33fabb542f207b0d5fe44",
+      "module": "PipeLang.Tls",
+      "offset": 108,
+      "sdk_descriptor_sha256": "c14915c59330d956acb03d6b6cb7e42b420676b695876de36b4d6de87e597c82",
+      "sdk_library": "PipeLang.Tls",
+      "source": "libraries/PipeServe.Host/TlsTransport.pipe"
+    }
+  ]
+}

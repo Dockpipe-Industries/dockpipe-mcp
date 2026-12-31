@@ -293,6 +293,17 @@ or `native-host/hosts/linux-arm64.json` as appropriate. The SDK records the
 host, publisher SDK, project and lock digests. Review and commit these files
 together. Leave local registry trust and rollback state outside the checkout.
 
+The application build checks the SHA-256 of native-host/package-effects.json
+and verifies the dependencies reached by the MCP entry point. For a reviewed
+SDK or dependency update, use the same compiler inputs in an isolated build
+with --print-package-effects in place of the two package effects arguments.
+Capture the compiler JSON before staging any release. Compare both TLS
+providers on both architectures, inspect methods and required services,
+and check every descriptor against the lock or installed SDK. Review the
+JSON and its NativeApplication.pipe pin together. Rebuild with enforcement
+before running acceptance tests. This application does not exercise every
+public method of the dependencies.
+
 The build copies the manifest, lock and host binding into `$DOCKPIPE_MCP_BUILD_DIR/managed`,
 then runs `pipelang build` with a fresh project-relative source root.
 The SDK generates `.pipelang/references.json` from the lock during compilation.

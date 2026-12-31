@@ -240,8 +240,6 @@ jobs:
           trace="$RUNNER_TEMP/application.exec"
           strace -f -e trace=execve,execveat -o "$trace" \
             "$DOCKPIPE_BIN" --workflow-file workflows/build/config.yml
-          cat "$DOCKPIPE_MCP_BUILD_DIR/package-effects.json"
-          cmp native-host/package-effects.json "$DOCKPIPE_MCP_BUILD_DIR/package-effects.json"
           grep -Eq '/bin/pipelang".*"build".*"--project-entry", "McpHost[.]pipe"' "$trace"
           if grep -Eq '"([^"]*/)?(cmake|ctest|cpack)"' "$trace"; then
             echo "CMake tools must stay outside the MCP application build" >&2
