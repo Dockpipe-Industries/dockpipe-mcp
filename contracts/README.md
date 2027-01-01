@@ -17,7 +17,7 @@ records the expected MCP objects by name. It has two independent inputs.
 
 * The 115 runtime capabilities came from an authenticated GET of
   `/api/v1/capabilities` on Linux x64 using DockPipe
-  [ee6c7096](https://github.com/Dockpipe-Industries/dockpipe/blob/3122949bc76583e7c7daa002a9803640e28a1244/src/lib/application/internal/workflowapi/capability.go).
+  [3122949b](https://github.com/Dockpipe-Industries/dockpipe/blob/3122949bc76583e7c7daa002a9803640e28a1244/src/lib/application/internal/workflowapi/capability.go).
   The [Go client](https://github.com/Dockpipe-Industries/dockpipe/blob/3122949bc76583e7c7daa002a9803640e28a1244/src/lib/sdk/workflowapi/capability.go)
   defines the three REST fields. The expected MCP mapping keeps the name and
   description and exposes the complete `input_schema` value as `inputSchema`.

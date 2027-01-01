@@ -76,6 +76,10 @@ The PipeServe pin selects [native Linux provider support](https://github.com/Doc
 Use the same `DOCKPIPE_RUNTIME` revision for the runtime, the
 `src/lib/sdk/workflowapi/pipelang` client and its REST fixtures. The current
 revision is the [WorkflowApi candidate](https://github.com/Dockpipe-Industries/dockpipe/pull/502).
+The native host locks the signed production package `DockPipe.WorkflowApi@0.1.1`.
+When updating it, compare the locked source hashes with the pinned client and
+regenerate both Linux host bindings. The discovery fixture uses a separate
+test registry and keeps its own version.
 Repeat qualification at its landing commit before promotion.
 
 The CI step emits `DOCKPIPE_MCP_REPLAY_BUNDLE` and
