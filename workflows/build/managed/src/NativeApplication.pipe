@@ -19,7 +19,7 @@ public Class NativeApplication {
             "--project-entry", "McpHost.pipe", "--entry", "Dockpipe.Mcp.Host.McpHost.Run",
             "--process-entry", "--stage", "application.json",
             "--package-effects", "${inputs.Repository}/native-host/package-effects.json",
-            "--package-effects-sha256", "75b25185ceb04592f100023912779eae33aacc463d3e835408a7821cc17cdb93",
+            "--package-effects-sha256", "eac9d3b738c08d19588f32a3e5ec8b555b874a1a7dbff4ec1b34d164f9a7e087",
             "--target-capabilities", "host,native,network,filesystem,synchronization",
             "--resource-budget", "${inputs.Repository}/native-host/compiler-budget.json",
             "--sdk-prefix", inputs.Sdk,
