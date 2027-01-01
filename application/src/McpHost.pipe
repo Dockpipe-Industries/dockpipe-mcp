@@ -25,7 +25,7 @@ public Class McpHost {
             if (decoded.Error != "mcp.host.usage")
                 return Result<int,string>.Failure(decoded.Error);
 
-            var usage = NativePacket(0, ByteBuffer.FromUtf8(decoded.Error + "\n"));
+            var usage = NativePacket(0, ByteBuffer.FromUtf8("${decoded.Error}\n"));
             var diagnostic = await Native.CallAsync("write_stderr", usage, 0, cancellation);
             if (!diagnostic.IsSuccess)
                 return Result<int,string>.Failure("could not write usage");

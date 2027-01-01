@@ -19,33 +19,32 @@ public Class ReplayPreparation {
 
         // rustup selects its operation from the executable name, including when invoked through a symlink.
         string rustup = values.At(5);
-        string language = repository + "/.ci-pipelang";
-        string server = repository + "/.ci-pipeserve";
-        string lockFile = repository + "/tooling/native-source.lock";
+        string language = "${repository}/.ci-pipelang";
+        string server = "${repository}/.ci-pipeserve";
+        string lockFile = "${repository}/tooling/native-source.lock";
 
         string revision = try VerifyRevision(language, lockFile, "PIPELANG", token);
         string serverRevision = try VerifyRevision(server, lockFile, "PIPESERVE", token);
-        try Command.VerifyDigest(sdk + "/share/pipelang-model/sdk-manifest.json", pin, token);
+        try Command.VerifyDigest("${sdk}/share/pipelang-model/sdk-manifest.json", pin, token);
 
         string host = try LinuxTarget.Read(token);
         string machine = "x86_64";
         if (host == "linux-arm64")
             machine = "arm64";
 
-        string url = "https://github.com/rustls/rustls-ffi/releases/download/v0.15.7/rustls-ffi-"
-            + machine + "-linux-gnu.zip";
-        string inputs = work + "/provider-inputs";
+        string url = "https://github.com/rustls/rustls-ffi/releases/download/v0.15.7/rustls-ffi-${machine}-linux-gnu.zip";
+        string inputs = "${work}/provider-inputs";
         try RustlsInputs.Stage(language, revision, rustup, url, work, inputs, token);
         try Command.Execute("/usr/bin/sha256sum", ["--check", "--strict", "checksums.sha256"], inputs, 30000, token);
 
         try CryptoBinding.Stage(language, sdk, work, token);
 
-        string share = work + "/installed/share/pipeserve";
-        try SourcePackage.Stage(server + "/src/Client", share + "/client", "PipeServe.Client", token);
-        try SourcePackage.Stage(server + "/native-client/src", share + "/client-native",
+        string share = "${work}/installed/share/pipeserve";
+        try SourcePackage.Stage("${server}/src/Client", "${share}/client", "PipeServe.Client", token);
+        try SourcePackage.Stage("${server}/native-client/src", "${share}/client-native",
             "PipeServe.Client.Native", token);
 
-        try StageProject(repository + "/workflows/acceptance", server, work + "/project", token);
+        try StageProject("${repository}/workflows/acceptance", server, "${work}/project", token);
         return Result<int,string>.Success(0);
     }
 
@@ -54,11 +53,11 @@ public Class ReplayPreparation {
         string name,
         CancellationToken token) {
         string pin = try Command.Line(try Command.Run("/usr/bin/sed",
-            ["-n", "s/^" + name + "=//p", lockFile], "/", 3000, token));
+            ["-n", "s/^${name}=//p", lockFile], "/", 3000, token));
         string revision = try Command.Line(try Command.Run("/usr/bin/git",
             ["rev-parse", "HEAD"], source, 5000, token));
         if (revision != pin)
-            return Result<string,string>.Failure(name + " checkout differs from the locked revision");
+            return Result<string,string>.Failure("${name} checkout differs from the locked revision");
 
         return Result<string,string>.Success(revision);
     }
@@ -67,15 +66,15 @@ public Class ReplayPreparation {
         string server,
         string project,
         CancellationToken token) {
-        try Command.Execute("/usr/bin/mkdir", ["-p", project + "/src", project + "/native-client",
-            project + "/tests"], "/", 5000, token);
-        try Command.Execute("/usr/bin/cp", ["-R", server + "/src/Client", "src/Client"], project, 5000, token);
-        try Command.Execute("/usr/bin/cp", ["-R", server + "/native-client/src", "native-client/src"],
+        try Command.Execute("/usr/bin/mkdir", ["-p", "${project}/src", "${project}/native-client",
+            "${project}/tests"], "/", 5000, token);
+        try Command.Execute("/usr/bin/cp", ["-R", "${server}/src/Client", "src/Client"], project, 5000, token);
+        try Command.Execute("/usr/bin/cp", ["-R", "${server}/native-client/src", "native-client/src"],
             project, 5000, token);
-        try Command.Execute("/usr/bin/cp", ["-R", fixtures + "/native-http-client", fixtures + "/native-mcp-fixture",
-            fixtures + "/native-mcp-replay", "tests/"], project, 5000, token);
-        try Command.Execute("/usr/bin/cp", [fixtures + "/replay-build/assets/compiler-budget.json",
+        try Command.Execute("/usr/bin/cp", ["-R", "${fixtures}/native-http-client", "${fixtures}/native-mcp-fixture",
+            "${fixtures}/native-mcp-replay", "tests/"], project, 5000, token);
+        try Command.Execute("/usr/bin/cp", ["${fixtures}/replay-build/assets/compiler-budget.json",
             "tests/mcp-compiler-budget.json"], project, 5000, token);
-        return Command.Execute("/usr/bin/cp", [server + "/LICENSE", "LICENSE"], project, 5000, token);
+        return Command.Execute("/usr/bin/cp", ["${server}/LICENSE", "LICENSE"], project, 5000, token);
     }
 }

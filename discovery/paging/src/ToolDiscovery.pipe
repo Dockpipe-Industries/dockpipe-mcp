@@ -22,7 +22,7 @@ public Class ToolDiscovery {
         this.reader = reader;
         this.core = core;
         replies = new McpReplies(reader);
-        origin = "http://127.0.0.1:" + string.FromInt(runtimePort);
+        origin = "http://127.0.0.1:${runtimePort}";
     }
 
     /// <summary>Reads a validated list request and resolves it without retrying through compatibility dispatch.</summary>

@@ -32,11 +32,11 @@ public Class Build {
             args.At(9), args.At(10), args.At(11), args.At(12), args.At(13),
             args.At(14));
 
-        string project = directory + "/managed";
+        string project = "${directory}/managed";
 
         try Stage(repository, project, "pipelang.json", "pipelang.json", token);
         try Stage(repository, project, "pipelang.lock.json", "pipelang.lock.json", token);
-        try Stage(repository, project, "hosts/" + target + ".json", "pipelang.host.json", token);
+        try Stage(repository, project, "hosts/${target}.json", "pipelang.host.json", token);
 
         try NativeApplication.Compile(inputs, args.At(15), origin, token);
         return Result<int,string>.Success(0);
@@ -47,14 +47,14 @@ public Class Build {
         string source,
         string name,
         CancellationToken token) {
-        string path = repository + "/native-host/" + source;
+        string path = "${repository}/native-host/${source}";
 
         var input = File.ReadBytes(path, 65536, token);
         if (input.IsFailure)
-            return Result<void,string>.Failure("Cannot read locked application input " + path + " " + input.Error);
+            return Result<void,string>.Failure("Cannot read locked application input ${path} ${input.Error}");
 
         var content = try input;
-        return File.WriteBytesAtomic(project + "/" + name, content, 65536, token);
+        return File.WriteBytesAtomic("${project}/${name}", content, 65536, token);
     }
 
     /// <summary>Run a bounded build tool with independent output and error limits.</summary>
@@ -74,7 +74,7 @@ public Class Build {
             return Result<string,string>.Cancelled("MCP build cancelled");
 
         if (result.outcome != ProcessOutcome.Exited || result.exitCode != 0 || result.cleanupError != 0)
-            return Result<string,string>.Failure(tool + " failed " + result.stderr.DecodeUtf8() + result.stdout.DecodeUtf8());
+            return Result<string,string>.Failure("${tool} failed ${result.stderr.DecodeUtf8()}${result.stdout.DecodeUtf8()}");
 
         return Result<string,string>.Success(result.stdout.DecodeUtf8());
     }

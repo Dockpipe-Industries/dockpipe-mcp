@@ -3,7 +3,7 @@ module Dockpipe.Mcp.Http;
 /// <summary>Validates the shared positional MCP command line.</summary>
 public model Class HostOptionsDecoder {
     private pure Result<int,string> ParsePort(string input, string owner) {
-        string error = owner + " requires a TCP port between 1 and 65535";
+        string error = "${owner} requires a TCP port between 1 and 65535";
         int port = 0;
         foreach (uint32 digit in ByteBuffer.FromUtf8(input)) {
             if (digit < 48u || digit > 57u)

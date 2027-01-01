@@ -47,7 +47,7 @@ public Class ToolPageWriter {
             }
 
             if (offset + count < tools.Count)
-                page.NextCursor = prefix + string.FromInt(offset + count);
+                page.NextCursor = "${prefix}${offset + count}";
 
             var response = Encode(ToolPageReply("2.0", id, page), token);
             if (!response.IsFailure || count < 2)

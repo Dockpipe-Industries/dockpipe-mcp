@@ -29,7 +29,7 @@ public model Class McpWorkflowCallDecoder {
 
     private pure bool ResourceMatches(string id) {
         string first = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-        string rest = first + "_-";
+        string rest = "${first}_-";
         int length = string.Utf8Length(id);
         if (length == 0 || length > 64 || string.ByteAtOr(id, 0, -1) > 127
             || string.Utf8IndexOf(first, string.Utf8Slice(id, 0, 1), 0) < 0)

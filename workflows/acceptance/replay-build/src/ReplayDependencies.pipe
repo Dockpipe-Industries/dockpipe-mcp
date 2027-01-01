@@ -11,10 +11,9 @@ public Class ReplayDependencies {
     /// <returns>The Linux target, cancellation or an unsupported SDK error.</returns>
     public static Result<string,string> Target(string sdk,
         CancellationToken token) {
-        string selectTarget = "select(.protocol == \"pipelang.native-toolchain.v1\" and .system == \"Linux\") "
-            + "| .architecture";
+        string selectTarget = "select(.protocol == \"pipelang.native-toolchain.v1\" and .system == \"Linux\") | .architecture";
         string output = try Command.Run("/usr/bin/jq",
-            ["-er", selectTarget, "--", sdk + "/share/pipelang-model/native-toolchain.json"], "/", 3000, token);
+            ["-er", selectTarget, "--", "${sdk}/share/pipelang-model/native-toolchain.json"], "/", 3000, token);
         string machine = try Command.Line(output);
 
         if (machine == "x86_64")
@@ -23,7 +22,7 @@ public Class ReplayDependencies {
         if (machine == "aarch64")
             return Result<string,string>.Success("linux-arm64");
 
-        return Result<string,string>.Failure("Unsupported SDK architecture: " + machine);
+        return Result<string,string>.Failure("Unsupported SDK architecture: ${machine}");
     }
 
     /// <summary>Merge provider inventories after checking their target and archive identities.</summary>
@@ -65,7 +64,7 @@ public Class ReplayDependencies {
             }
         }
 
-        string descriptor = directory + "/native.json";
+        string descriptor = "${directory}/native.json";
         var encoded = try ApplicationDependenciesJsonCodec.EncodeOwned(merged, 65536, false, token);
         try File.WriteBytesAtomic(descriptor, encoded, 65536, token);
         return Result<string,string>.Success(descriptor);
@@ -117,9 +116,9 @@ public Class ReplayDependencies {
             string name = archive.path;
             try Command.Execute("/usr/bin/expr", ["--", name, ":", "[a-zA-Z0-9_.-][a-zA-Z0-9_.-]*[.]a$"],
                 "/", 3000, token);
-            string staged = directory + "/" + name;
+            string staged = "${directory}/${name}";
             try Command.Execute("/usr/bin/test", ["!", "-e", staged], "/", 3000, token);
-            try Command.Execute("/usr/bin/install", ["-m", "0644", "--", parent + "/" + name, staged],
+            try Command.Execute("/usr/bin/install", ["-m", "0644", "--", "${parent}/${name}", staged],
                 "/", 10000, token);
             try Command.VerifyDigest(staged, archive.sha256, token);
         }
