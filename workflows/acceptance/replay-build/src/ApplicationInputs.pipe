@@ -22,6 +22,7 @@ public Class ApplicationInputs {
 
         // Reuse the manifests admitted during replay compilation.
         var config = try BuildArguments.Read(["config", "${replay}/replay.conf"], token);
+
         if (config.Count != 18 || config.At(0) != "mcp-build" || config.At(2) != sdk)
             return Result<int,string>.Failure("expected a replay for the selected SDK");
 
@@ -32,6 +33,7 @@ public Class ApplicationInputs {
         string manifest = try ReplayDependencies.Stage(inputs.sdk, inputs.provider,
             "${inputs.providerDirectory}/native.json",
             config.At(16), config.At(17), output, token);
+
         var bytes = try File.ReadBytes(manifest, 65536, token);
         var model = try ApplicationDependenciesJsonCodec.DecodeOwned(bytes,
             new JsonReadLimits { inputBytes = 65536 }, true, token);
@@ -67,6 +69,7 @@ public Class ApplicationInputs {
             "-I${replay}/openssl/install/include", "-c",
             "${modules}/crypto-stream/native-binding/DigestComparison.cpp", "-o", "comparison.o"],
             output, 30000, token);
+
         var comparison = List<string>.Empty();
         comparison.Add("digest_equal_256");
         model.archives.Add(try Archive(output, "comparison", comparison, token));
@@ -83,6 +86,7 @@ public Class ApplicationInputs {
 
         var encoded = try ApplicationDependenciesJsonCodec.EncodeOwned(model, 65536, false, token);
         try File.WriteBytesAtomic("${output}/application.json", encoded, 65536, token);
+
         return Result<int,string>.Success(0);
     }
 
@@ -92,6 +96,7 @@ public Class ApplicationInputs {
         CancellationToken token) {
         string archive = "${name}.a";
         try Command.Execute("/usr/bin/ar", ["rcs", archive, "${name}.o"], directory, 15000, token);
+
         string digest = try Command.Digest("${directory}/${archive}", token);
         return Result<ApplicationArchive,string>.Success(ApplicationArchive(archive, digest, operations));
     }

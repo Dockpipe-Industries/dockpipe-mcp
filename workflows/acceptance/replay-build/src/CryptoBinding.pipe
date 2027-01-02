@@ -17,6 +17,7 @@ public Class CryptoBinding {
         CancellationToken token) {
         string target = try ReplayDependencies.Target(sdk, token);
         string host = try LinuxTarget.Read(token);
+
         if (target != host)
             return Result<void,string>.Failure("Crypto provider and SDK target differ");
 
@@ -53,6 +54,7 @@ public Class CryptoBinding {
 
         var dependencies = CryptoDependencies("pipelang.native-dependency.v1", target, archives);
         var encoded = try CryptoDependenciesJsonCodec.EncodeOwned(dependencies, 65536, false, token);
+
         return File.WriteBytesAtomic("${output}/pipelang-crypto-native.json", encoded, 65536, token);
     }
 
@@ -63,6 +65,7 @@ public Class CryptoBinding {
         CancellationToken token) {
         try Command.Execute("/usr/bin/ar", ["rcs", name, input], directory, 15000, token);
         string digest = try Command.Digest("${directory}/${name}", token);
+
         return Result<ApplicationArchive,string>.Success(ApplicationArchive(name, digest, operations));
     }
 }

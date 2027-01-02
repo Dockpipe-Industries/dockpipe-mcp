@@ -11,6 +11,7 @@ public Class InventoryCursor {
     public static string Hex(ByteBuffer digest) {
         string digits = "0123456789abcdef";
         string text = "";
+
         for (int index = 0; index < digest.Length; index = index + 1) {
             int value = int.FromUInt32(digest.At(index));
             string high = string.Utf8Slice(digits, value / 16, 1);
@@ -51,6 +52,7 @@ public Class InventoryCursor {
 
         int offset = 0;
         int significant = 0;
+
         for (int index = string.Utf8Length(prefix); index < string.Utf8Length(cursor); index = index + 1) {
             int digit = string.ByteAtOr(cursor, index, -1) - 48;
             if (digit < 0 || digit > 9)

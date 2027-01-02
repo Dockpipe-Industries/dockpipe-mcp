@@ -48,6 +48,7 @@ public Class ToolDiscovery {
             nameBytes = 8192,
             retainedBytes = 2097152
         };
+
         int registry = try reader.BeginDocument(limits);
         try {
             int builtin = try reader.BeginDocument(limits);
@@ -57,6 +58,7 @@ public Class ToolDiscovery {
                     var client = new WorkflowClient(reader, output);
                     var inventory = new ToolInventory(reader, output);
                     var observed = await client.SnapshotAsync(origin, "v1", caller, registry, RegistryBytes, token);
+
                     if (observed.IsCancelled)
                         return Result<HttpResponse?,string>.Cancelled("Tool discovery cancelled");
                     if (!observed.IsSuccess)
@@ -64,6 +66,7 @@ public Class ToolDiscovery {
 
                     var state = observed.Value;
                     try reader.AppendDocument(builtin, core);
+
                     var root = try reader.CompleteDocument(builtin, token);
                     var tools = try inventory.Collect(root, state, token);
                     var order = try ToolOrder.Order(tools, token);
@@ -71,6 +74,7 @@ public Class ToolDiscovery {
                     int length = try reader.InputLength(registry);
                     var raw = try reader.InputSlice(registry, 0, length);
                     var digest = await Sha256.HashAsync(raw, token);
+
                     if (digest.IsCancelled)
                         return Result<HttpResponse?,string>.Cancelled("Tool discovery cancelled");
                     if (!digest.IsSuccess)
@@ -80,6 +84,7 @@ public Class ToolDiscovery {
                     bool environment = state.EnvironmentApply.HasValue && state.EnvironmentApply.Value;
                     string prefix = InventoryCursor.Prefix(digest.Value, commands, environment);
                     int offset = InventoryCursor.Offset(cursor, prefix);
+
                     if (offset < 0 && (!state.Commands.HasValue || !state.EnvironmentApply.HasValue))
                         return Unavailable(id, modern, token);
                     if (offset < 0)
@@ -90,6 +95,7 @@ public Class ToolDiscovery {
 
                     var writer = new ToolPageWriter(reader);
                     var page = writer.Write(id, tools, order, offset, prefix, modern, token);
+
                     if (page.IsCancelled)
                         return Result<HttpResponse?,string>.Cancelled("Tool discovery cancelled");
                     if (!page.IsSuccess)
@@ -113,7 +119,9 @@ public Class ToolDiscovery {
             throw Error(closed.Error);
     }
 
-    private Result<HttpResponse?,string> InvalidCursor(JsonNode id, bool modern, CancellationToken token) {
+    private Result<HttpResponse?,string> InvalidCursor(JsonNode id,
+        bool modern,
+        CancellationToken token) {
         int status = 200;
         if (modern)
             status = 400;
@@ -121,7 +129,9 @@ public Class ToolDiscovery {
         return replies.ErrorReply(id, status, -32602, "Invalid params or unavailable tool", "", token);
     }
 
-    private Result<HttpResponse?,string> Unavailable(JsonNode id, bool modern, CancellationToken token) {
+    private Result<HttpResponse?,string> Unavailable(JsonNode id,
+        bool modern,
+        CancellationToken token) {
         int status = 200;
         if (modern)
             status = 502;

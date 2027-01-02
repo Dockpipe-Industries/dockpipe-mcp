@@ -66,6 +66,7 @@ public Class ToolPageWriter {
             var codec = new ToolPageReplyJsonCodec(reader, output);
             var body = try codec.Encode(reply, false, token);
             var headers = Dictionary<string,string>.Empty();
+
             return Result<HttpResponse,string>.Success(HttpResponse(200, "application/json", body, headers));
         } finally {
             Json.ReleaseValueOutput(output);

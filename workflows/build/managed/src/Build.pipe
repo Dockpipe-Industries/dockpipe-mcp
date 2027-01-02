@@ -21,6 +21,7 @@ public Class Build {
         string directory = args.At(1);
         string sdk = args.At(2);
         string origin = args.At(3);
+
         if (!string.StartsWith(repository, "/") || !string.StartsWith(directory, "/") || !string.StartsWith(sdk, "/"))
             return Result<int,string>.Failure("Repository, build and SDK paths must be absolute");
 

@@ -14,6 +14,7 @@ public Class ReplayDependencies {
         string selectTarget = "select(.protocol == \"pipelang.native-toolchain.v1\" and .system == \"Linux\") | .architecture";
         string output = try Command.Run("/usr/bin/jq",
             ["-er", selectTarget, "--", "${sdk}/share/pipelang-model/native-toolchain.json"], "/", 3000, token);
+
         string machine = try Command.Line(output);
 
         if (machine == "x86_64")
@@ -43,11 +44,13 @@ public Class ReplayDependencies {
         CancellationToken token) {
         string target = try Target(sdk, token);
         try Command.VerifyDigest(crypto, cryptoPin, token);
+
         var tlsBytes = try File.ReadBytes(tls, 65536, token);
         var cryptoBytes = try File.ReadBytes(crypto, 65536, token);
         var limits = new JsonReadLimits { inputBytes = 65536 };
         var merged = try ApplicationDependenciesJsonCodec.DecodeOwned(tlsBytes, limits, true, token);
         var standalone = try CryptoDependenciesJsonCodec.DecodeOwned(cryptoBytes, limits, true, token);
+
         if (merged.abi != "pipelang.native-dependency.v1" || standalone.abi != merged.abi
             || merged.target != target || standalone.target != target)
             return Result<string,string>.Failure("incompatible replay provider manifests");
@@ -55,6 +58,7 @@ public Class ReplayDependencies {
         try Command.Execute("/usr/bin/mkdir", ["--", directory], "/", 3000, token);
         try StageArchives(tls, merged.archives, directory, token);
         try StageArchives(crypto, standalone.archives, directory, token);
+
         foreach (ApplicationArchive archive in standalone.archives) {
             // Rustls already includes the Rust provider. Keep only the stream binding in this lane.
             if (provider != "Rustls" || archive.path != "libpipelang_crypto_standalone_provider.a") {
@@ -67,6 +71,7 @@ public Class ReplayDependencies {
         string descriptor = "${directory}/native.json";
         var encoded = try ApplicationDependenciesJsonCodec.EncodeOwned(merged, 65536, false, token);
         try File.WriteBytesAtomic(descriptor, encoded, 65536, token);
+
         return Result<string,string>.Success(descriptor);
     }
 
@@ -86,6 +91,7 @@ public Class ReplayDependencies {
         var bytes = try File.ReadBytes(path, 65536, token);
         var limits = new JsonReadLimits { inputBytes = 65536 };
         var catalog = try SdkOperationsJsonCodec.DecodeOwned(bytes, limits, true, token);
+
         if (catalog.target != model.target || catalog.abi != model.abi)
             return Result<ApplicationDependencies,string>.Failure("incompatible SDK operation inventory");
 
@@ -97,9 +103,11 @@ public Class ReplayDependencies {
                     model.operation_capabilities.Add(row);
                 }
             }
+
             if (matches != 1)
                 return Result<ApplicationDependencies,string>.Failure("expected one SDK declaration for ${name}");
         }
+
         return Result<ApplicationDependencies,string>.Success(model);
     }
 
@@ -109,6 +117,7 @@ public Class ReplayDependencies {
         CancellationToken token) {
         string parentLine = try Command.Run("/usr/bin/dirname", ["--", descriptor], "/", 3000, token);
         string parent = try Command.Line(parentLine);
+
         if (archives.Count == 0)
             return Result<void,string>.Failure("empty native archive inventory");
 
@@ -116,12 +125,14 @@ public Class ReplayDependencies {
             string name = archive.path;
             try Command.Execute("/usr/bin/expr", ["--", name, ":", "[a-zA-Z0-9_.-][a-zA-Z0-9_.-]*[.]a$"],
                 "/", 3000, token);
+
             string staged = "${directory}/${name}";
             try Command.Execute("/usr/bin/test", ["!", "-e", staged], "/", 3000, token);
             try Command.Execute("/usr/bin/install", ["-m", "0644", "--", "${parent}/${name}", staged],
                 "/", 10000, token);
             try Command.VerifyDigest(staged, archive.sha256, token);
         }
+
         return Result<void,string>.Success();
     }
 }

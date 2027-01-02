@@ -16,6 +16,7 @@ public Class HostSettings {
         if (args.Length == 1 && args.At(0) == "--workflow-arguments") {
             var key = NativePacket(0, ByteBuffer.FromUtf8("DOCKPIPE_ARGS_JSON"));
             var input = await Native.CallAsync("environment_value", key, 131072, token);
+
             if (input.IsCancelled)
                 return Result<HostOptions,string>.Cancelled("Host configuration cancelled");
             if (!input.IsSuccess)

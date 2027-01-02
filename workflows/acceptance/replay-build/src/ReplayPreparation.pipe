@@ -29,6 +29,7 @@ public Class ReplayPreparation {
 
         string host = try LinuxTarget.Read(token);
         string machine = "x86_64";
+
         if (host == "linux-arm64")
             machine = "arm64";
 
@@ -54,8 +55,10 @@ public Class ReplayPreparation {
         CancellationToken token) {
         string pin = try Command.Line(try Command.Run("/usr/bin/sed",
             ["-n", "s/^${name}=//p", lockFile], "/", 3000, token));
+
         string revision = try Command.Line(try Command.Run("/usr/bin/git",
             ["rev-parse", "HEAD"], source, 5000, token));
+
         if (revision != pin)
             return Result<string,string>.Failure("${name} checkout differs from the locked revision");
 
@@ -75,6 +78,7 @@ public Class ReplayPreparation {
             "${fixtures}/native-mcp-replay", "tests/"], project, 5000, token);
         try Command.Execute("/usr/bin/cp", ["${fixtures}/replay-build/assets/compiler-budget.json",
             "tests/mcp-compiler-budget.json"], project, 5000, token);
+
         return Command.Execute("/usr/bin/cp", ["${server}/LICENSE", "LICENSE"], project, 5000, token);
     }
 }

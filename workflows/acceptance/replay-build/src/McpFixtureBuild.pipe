@@ -35,6 +35,7 @@ public Class McpFixtureBuild {
             "--entry", "${moduleName}.${name}.Run", "--profile", "release", "--target", target,
             "--output", "${outputDirectory}/${name}"
         ];
+
         return Command.Execute("${inputs.sdk}/bin/pipelang", arguments, outputDirectory, 90000, token);
     }
 }

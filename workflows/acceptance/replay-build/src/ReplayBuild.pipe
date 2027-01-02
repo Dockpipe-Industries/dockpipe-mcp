@@ -21,24 +21,33 @@ public Class ReplayBuild {
         string cryptoLibrary = values.At(14);
         string cryptoPin = values.At(15);
         string cryptoDependencies = values.At(16);
+
         if (!string.StartsWith(packageRoot, "/") || !string.StartsWith(cryptoLibrary, "/")
             || !string.StartsWith(cryptoDependencies, "/"))
             return Result<void,string>.Failure("replay package and installed crypto paths must be absolute");
+
         try Command.VerifyDigest("${cryptoLibrary}/library.json", cryptoPin, token);
 
         string references = try ClientBuild.WriteReferences(inputs, packageRoot, "${work}/references.json", token);
         string replayReferences = "${work}/replay-references.json";
-        try ExtendReferences(references, replayReferences, inputs.sdkDigest, cryptoLibrary, cryptoPin, token);
+        try ExtendReferences(references,
+            replayReferences,
+            inputs.sdkDigest,
+            cryptoLibrary,
+            cryptoPin,
+            token);
 
         string dependencies = try ReplayDependencies.Stage(inputs.sdk, inputs.provider,
             "${inputs.providerDirectory}/native.json",
             cryptoDependencies, values.At(17), "${work}/provider", token);
+
         string pin = try Command.Digest(dependencies, token);
 
         try ClientBuild.CompileClientFixture(inputs, references, staged, "CatalogPeer", token);
         try ClientBuild.CompileClientFixture(inputs, references, staged, "BrowserPeer", token);
         try McpFixtureBuild.Compile(inputs, replayReferences, staged, "${inputs.repository}/tests/native-mcp-replay",
             "PipeServe.McpReplay", "McpReplay", dependencies, pin, token);
+
         string fixtureProject = "${inputs.repository}/tests/native-mcp-fixture";
         try McpFixtureBuild.Compile(inputs, replayReferences, staged, fixtureProject,
             "PipeServe.McpFixture", "McpFixture", dependencies, pin, token);
@@ -46,6 +55,7 @@ public Class ReplayBuild {
             "PipeServe.McpRegistry", "FixtureRegistry", dependencies, pin, token);
         try McpFixtureBuild.Compile(inputs, replayReferences, staged, fixtureProject,
             "PipeServe.McpCli", "FixtureCli", dependencies, pin, token);
+
         return Result<void,string>.Success();
     }
 
@@ -68,6 +78,7 @@ public Class ReplayBuild {
 
                 references.libraries.Add(SourceReferenceFile.Sdk("PipeLang.Json", sdkDigest));
                 references.libraries.Add(SourceReferenceFile.Installed(cryptoLibrary, cryptoPin));
+
                 return SourceReferenceFile.Write(destination, references.libraries, token);
             } finally {
                 Json.ReleaseValueOutput(output);

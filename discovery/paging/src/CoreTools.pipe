@@ -21,6 +21,7 @@ public Class CoreTools {
         string executable = path.Value.bytes.DecodeUtf8();
         int separator = string.Utf8IndexOf(executable, "/", 0);
         int directory = 0;
+
         while (separator >= 0) {
             directory = separator + 1;
             separator = string.Utf8IndexOf(executable, "/", directory);
@@ -32,6 +33,7 @@ public Class CoreTools {
         string asset = "${string.Utf8Slice(executable, 0, directory)}core-tools.v1.json";
         var content = try File.ReadBytes(asset, 262144, token);
         var digest = await Sha256.HashAsync(content, token);
+
         if (digest.IsCancelled)
             return Result<ByteBuffer,string>.Cancelled("Core tool verification cancelled");
         if (!digest.IsSuccess || InventoryCursor.Hex(digest.Value) != Digest)
