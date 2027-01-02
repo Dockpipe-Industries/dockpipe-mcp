@@ -23,18 +23,16 @@ steps:
     kind: host
     cwd: repo
     cmd: >-
-      /usr/bin/cmake -S "$RUNNER_TEMP/mcp-inputs/curl-8.24.0"
-      -B "$RUNNER_TEMP/mcp-inputs/build" -DCMAKE_BUILD_TYPE=Release
-      -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/mcp-inputs/curl"
-      -DBUILD_SHARED_LIBS=OFF -DBUILD_STATIC_LIBS=ON -DBUILD_CURL_EXE=OFF -DBUILD_TESTING=OFF
-      -DCURL_ENABLE_SSL=OFF -DCURL_USE_LIBPSL=OFF -DCURL_USE_LIBSSH2=OFF -DCURL_USE_LIBIDN2=OFF
-      -DCURL_DISABLE_LDAP=ON -DCURL_ZLIB=OFF -DCURL_BROTLI=OFF -DCURL_ZSTD=OFF -DUSE_NGHTTP2=OFF
-      -DCURL_DISABLE_INSTALL=OFF -DCURL_USE_GSSAPI=OFF -DCURL_USE_LIBSSH=OFF
+      env -C "$RUNNER_TEMP/mcp-inputs/curl-8.24.0" ./configure
+      --prefix="$RUNNER_TEMP/mcp-inputs/curl" --libdir="$RUNNER_TEMP/mcp-inputs/curl/lib"
+      --disable-shared --enable-static --disable-ldap --disable-ldaps --disable-manual
+      --without-ssl --without-libpsl --without-libssh2 --without-libidn2 --without-zlib
+      --without-brotli --without-zstd --without-nghttp2 --without-gssapi --without-libssh
   - id: build-rest-library
     kind: host
     cwd: repo
-    cmd: /usr/bin/cmake --build "$RUNNER_TEMP/mcp-inputs/build" --parallel 2
-  - id: install-rest-library
+    cmd: make -C "$RUNNER_TEMP/mcp-inputs/curl-8.24.0/lib" -j2 install
+  - id: install-rest-headers
     kind: host
     cwd: repo
-    cmd: /usr/bin/cmake --install "$RUNNER_TEMP/mcp-inputs/build"
+    cmd: make -C "$RUNNER_TEMP/mcp-inputs/curl-8.24.0/include" install

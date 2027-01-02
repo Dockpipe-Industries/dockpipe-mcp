@@ -1,14 +1,22 @@
 module Dockpipe.Mcp.Http;
 import PipeLang.Json;
 
+/// <summary>Reads a bounded JSON array of MCP arguments.</summary>
 public model Class WorkflowArguments {
     private JsonReader reader;
 
+    /// <summary>Borrows the caller-owned JSON reader.</summary>
+    /// <param name="reader">Reader kept alive for the entire decode.</param>
     public WorkflowArguments(JsonReader reader) {
         this.reader = reader;
     }
 
-    public Result<HostOptions,string> DecodeOptions(ByteBuffer body, CancellationToken token) {
+    /// <summary>Decodes workflow arguments and applies the direct command line rules.</summary>
+    /// <param name="body">UTF-8 bytes from DOCKPIPE_ARGS_JSON.</param>
+    /// <param name="token">Cancels document parsing.</param>
+    /// <returns>Typed settings, cancellation or a diagnostic.</returns>
+    public Result<HostOptions,string> DecodeOptions(ByteBuffer body,
+        CancellationToken token) {
         Result<List<string>,string> arguments = Decode(body, token);
         if (arguments.IsCancelled)
             return Result<HostOptions,string>.Cancelled(arguments.Error);
@@ -24,15 +32,18 @@ public model Class WorkflowArguments {
             inputBytes = 131072, nodes = 4097, depth = 2, decodedBytes = 131072,
             nameBytes = 1, retainedBytes = 1048576
         };
+
         int document = try reader.BeginDocument(limits);
         try {
             try reader.AppendDocument(document, body);
             JsonNode root = try reader.CompleteDocument(document, token);
+
             if (try reader.Kind(root) != JsonKind.Array)
                 return Result<List<string>,string>.Failure("MCP host arguments must be an array of strings");
 
             List<string> arguments = List<string>.Empty();
             int count = try reader.Count(root);
+
             for (int index = 0; index < count; index = index + 1) {
                 JsonNode element = try reader.At(root, index);
                 if (try reader.Kind(element) != JsonKind.String)
@@ -40,12 +51,15 @@ public model Class WorkflowArguments {
 
                 int length = try reader.ScalarLength(element);
                 ByteBuffer bytes = try reader.ScalarSlice(element, 0, length);
+
                 for (int offset = 0; offset < length; offset = offset + 1) {
                     if (bytes.At(offset) == 0u)
                         return Result<List<string>,string>.Failure("MCP host arguments cannot contain a NUL byte");
                 }
+
                 arguments.Add(bytes.DecodeUtf8());
             }
+
             return Result<List<string>,string>.Success(arguments);
         } finally {
             Result<void,string> closed = reader.CloseDocument(document);

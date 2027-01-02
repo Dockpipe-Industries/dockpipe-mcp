@@ -1,0 +1,40 @@
+name: Install locked DockPipe
+description: Verify the repository's Linux workflow runner before executing it.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        set -euo pipefail
+
+        case "$(uname -sm)" in
+          'Linux x86_64') target=linux/amd64 ;;
+          'Linux aarch64') target=linux/arm64 ;;
+          *) exit 1 ;;
+        esac
+
+        version=$(jq -er '.dockpipe_version' dockpipe.config.json)
+        artifact=$(jq -ce --arg target "$target" --arg version "$version" '
+          .dockpipe | select(.version == $version) |
+          ("https://github.com/Dockpipe-Industries/dockpipe/releases/download/" + .release + "/") as $prefix |
+          .artifacts[$target] |
+          select(.executable == "dockpipe" and (.url | startswith($prefix)) and
+                 (.sha256 | test("^[0-9a-f]{64}$")))
+        ' dockpipe.lock.json)
+
+        directory=$(mktemp -d "$RUNNER_TEMP/dockpipe.XXXXXXXX")
+        cd "$directory"
+        curl --proto =https --proto-redir =https --fail --silent --show-error --location --retry 2 \
+          --max-time 90 --output release.tar.gz "$(jq -er '.url' <<< "$artifact")"
+        test "$(stat -c %s release.tar.gz)" = "$(jq -er '.size_bytes' <<< "$artifact")"
+        printf '%s  release.tar.gz\n' "$(jq -er '.sha256' <<< "$artifact")" | sha256sum --check --strict
+
+        tar -xzf release.tar.gz -- dockpipe
+        test -f dockpipe
+        test ! -L dockpipe
+        test "$(stat -c %s dockpipe)" = "$(jq -er '.executable_size_bytes' <<< "$artifact")"
+        chmod 755 dockpipe
+        timeout 15s ./dockpipe --version > actual 2> diagnostic
+        test ! -s diagnostic
+        printf '%s\n' "$version" | cmp - actual
+        echo "DOCKPIPE_BIN=$directory/dockpipe" >> "$GITHUB_ENV"

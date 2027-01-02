@@ -1,8 +1,21 @@
 name: dockpipe-mcp-check
-description: Check the repository workflow and contract inputs.
+description: Check the workflow lock and required repository contracts.
 docker_preflight: false
 steps:
-  - id: check
+  - id: versions
     kind: host
     cwd: repo
-    cmd: cmake -DDOCKPIPE_MCP_OPERATION=check -P workflows/build/assets/scripts/dispatch.cmake
+    cmd: >-
+      jq -e --slurpfile lock dockpipe.lock.json
+      '.dockpipe_version != null and .dockpipe_version == $lock[0].dockpipe.version' dockpipe.config.json
+  - id: inputs
+    kind: host
+    cwd: repo
+    cmd: >-
+      stat AGENTS.md docs/agents/index.yaml SECURITY.md LICENSE
+  - id: core-tools
+    kind: host
+    cwd: repo
+    cmd: >-
+      jq -er '.assets[] | "\(.sha256)  contracts/\(.path)"' native-host/application.json
+      | sha256sum --check --strict
