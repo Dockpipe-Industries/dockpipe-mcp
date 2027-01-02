@@ -21,16 +21,16 @@ public Class CryptoBinding {
         if (target != host)
             return Result<void,string>.Failure("Crypto provider and SDK target differ");
 
-        string provider = work + "/provider-inputs/crypto";
-        string output = work + "/crypto/lib";
+        string provider = "${work}/provider-inputs/crypto";
+        string output = "${work}/crypto/lib";
         try Command.Execute("/usr/bin/mkdir", ["-p", output], work, 3000, token);
         try Command.Execute("/usr/bin/sha256sum", ["--check", "--strict", "checksums.sha256"],
-            work + "/provider-inputs", 30000, token);
+            "${work}/provider-inputs", 30000, token);
 
-        string stream = language + "/modules/crypto-stream";
+        string stream = "${language}/modules/crypto-stream";
         try Command.Execute("/usr/bin/c++", ["-std=c++20", "-O2", "-DNDEBUG",
-            "-I" + sdk + "/include", "-I" + provider + "/include", "-I" + stream + "/include",
-            "-c", stream + "/native-binding/Dependency.cpp", "-o", "binding.o"], output, 60000, token);
+            "-I${sdk}/include", "-I${provider}/include", "-I${stream}/include",
+            "-c", "${stream}/native-binding/Dependency.cpp", "-o", "binding.o"], output, 60000, token);
 
         // Keep the provider symbols needed for SHA-256 without bringing unrelated Rust exports into the link.
         try Command.Execute("/usr/bin/ld", ["-r", "--gc-sections",
@@ -38,7 +38,7 @@ public Class CryptoBinding {
             "-u", "pipelang_crypto_stream_abi_version", "-u", "pipelang_crypto_stream_v2_owner_create",
             "-u", "pipelang_crypto_stream_v2_owner_close", "-u", "pipelang_crypto_stream_v2_begin",
             "-u", "pipelang_crypto_stream_v2_update", "-u", "pipelang_crypto_stream_v2_finish",
-            provider + "/lib/libpipelang_crypto.a", "-o", "provider.o"], output, 60000, token);
+            "${provider}/lib/libpipelang_crypto.a", "-o", "provider.o"], output, 60000, token);
 
         var operations = List<string>.Empty();
         operations.Add("sha256_hash");
@@ -55,7 +55,7 @@ public Class CryptoBinding {
         var dependencies = CryptoDependencies("pipelang.native-dependency.v1", target, archives);
         var encoded = try CryptoDependenciesJsonCodec.EncodeOwned(dependencies, 65536, false, token);
 
-        return File.WriteBytesAtomic(output + "/pipelang-crypto-native.json", encoded, 65536, token);
+        return File.WriteBytesAtomic("${output}/pipelang-crypto-native.json", encoded, 65536, token);
     }
 
     private static Result<ApplicationArchive,string> Archive(string directory,
@@ -64,7 +64,7 @@ public Class CryptoBinding {
         List<string> operations,
         CancellationToken token) {
         try Command.Execute("/usr/bin/ar", ["rcs", name, input], directory, 15000, token);
-        string digest = try Command.Digest(directory + "/" + name, token);
+        string digest = try Command.Digest("${directory}/${name}", token);
 
         return Result<ApplicationArchive,string>.Success(ApplicationArchive(name, digest, operations));
     }

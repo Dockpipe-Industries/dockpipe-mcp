@@ -16,7 +16,7 @@ public Class ToolCalls {
     /// <param name="runtimePort">Configured loopback service port.</param>
     public ToolCalls(JsonReader reader, int runtimePort) {
         this.reader = reader;
-        origin = "http://127.0.0.1:" + string.FromInt(runtimePort);
+        origin = "http://127.0.0.1:${runtimePort}";
     }
 
     private static WorkflowRead? Select(Operation operation) {
@@ -54,6 +54,7 @@ public Class ToolCalls {
         var body = try reader.InputSlice(root.document, 0, length);
         var decoder = new McpWorkflowCallDecoder(reader);
         var decoded = decoder.DecodeEnvelope(body, token);
+
         if (decoded.IsCancelled)
             return Result<HttpResponse?,string>.Cancelled("Tool decoding cancelled");
         if (!decoded.IsSuccess)
@@ -80,6 +81,7 @@ public Class ToolCalls {
             nameBytes = 4096,
             retainedBytes = 1048576
         };
+
         int document = try reader.BeginDocument(limits);
         try {
             var output = Json.CreateValueOutput(reader, HttpLimits.MaximumResponseBytes);
@@ -88,6 +90,7 @@ public Class ToolCalls {
                 if (read.HasValue) {
                     var result = await client.ReadAsync(origin, "v1", caller, read.Value,
                         call.resource, call.after, 7000, document, token);
+
                     if (result.IsCancelled)
                         return Result<HttpResponse?,string>.Cancelled("Workflow read cancelled");
                     if (!result.IsSuccess)
@@ -104,6 +107,7 @@ public Class ToolCalls {
                 bool capability = call.operation == Operation.InvokeCapability;
                 bool mutation = !capability || call.registryCapability || input.Action == WorkflowAction.MonitorCancel;
                 var submitted = await client.SubmitAsync(origin, "v1", caller, input, 7000, document, token);
+
                 if (submitted.IsCancelled)
                     return Result<HttpResponse?,string>.Cancelled("Workflow submission cancelled");
                 if (!submitted.IsSuccess)
@@ -111,6 +115,7 @@ public Class ToolCalls {
 
                 var response = submitted.Value;
                 var reply = writer.Write(response.Reply, capability, response.ImageField, token);
+
                 if (reply.IsFailure)
                     return Failure(writer, id, modern, reply.Error, mutation, token);
 
@@ -141,7 +146,9 @@ public Class ToolCalls {
         return writer.ErrorResult("workflow REST service is unavailable", token);
     }
 
-    private Result<HttpResponse?,string> Invalid(JsonNode id, bool modern, CancellationToken token) {
+    private Result<HttpResponse?,string> Invalid(JsonNode id,
+        bool modern,
+        CancellationToken token) {
         int status = 200;
         if (modern)
             status = 400;

@@ -6,7 +6,7 @@ steps:
     kind: host
     cwd: repo
     cmd: >-
-      test "$(git -C .ci-pipelang-tls rev-parse HEAD)" = "$(sed -n 's/^PIPELANG_TLS=//p' tooling/native-source.lock)"
+      test "$(git -C .ci-pipelang rev-parse HEAD)" = "$(sed -n 's/^PIPELANG=//p' tooling/native-source.lock)"
   - id: private-workspace
     kind: host
     cwd: repo
@@ -87,7 +87,7 @@ steps:
     kind: host
     cwd: repo
     cmd: >-
-      env -C "$PWD/.ci-pipelang-tls" PIPELANG_TLS_NATIVE_RUNNER="$PIPELANG_SDK_PREFIX/bin/pipelang-contained"
+      env -C "$PWD/.ci-pipelang" PIPELANG_TLS_NATIVE_RUNNER="$PIPELANG_SDK_PREFIX/bin/pipelang-contained"
       PIPELANG_TLS_RUNNER_SHA256="$(sha256sum < "$PIPELANG_SDK_PREFIX/bin/pipelang-contained" | cut -d' ' -f1)"
       PIPELANG_TLS_OPENSSL_ARCHIVE="$REPLAY_ROOT/openssl-3.5.10.tar.gz"
       PIPELANG_TLS_PROVIDER_PROOF="$REPLAY_ROOT/openssl"
@@ -96,7 +96,7 @@ steps:
     kind: host
     cwd: repo
     cmd: >-
-      env -C "$PWD/.ci-pipelang-tls" PIPELANG_TLS_SDK_PREFIX="$PIPELANG_SDK_PREFIX"
+      env -C "$PWD/.ci-pipelang" PIPELANG_TLS_SDK_PREFIX="$PIPELANG_SDK_PREFIX"
       PIPELANG_TLS_SDK_SHA256="$PIPELANG_SDK_MANIFEST_SHA256" PIPELANG_TLS_LLC=/usr/bin/llc
       PIPELANG_TLS_STREAM_PROOF="$REPLAY_ROOT/tls"
       PIPELANG_TLS_PROVIDER="$(printf '%s' "${MCP_PROVIDER:?}" | tr '[:upper:]' '[:lower:]')"

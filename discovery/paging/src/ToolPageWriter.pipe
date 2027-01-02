@@ -47,7 +47,7 @@ public Class ToolPageWriter {
             }
 
             if (offset + count < tools.Count)
-                page.NextCursor = prefix + string.FromInt(offset + count);
+                page.NextCursor = "${prefix}${offset + count}";
 
             var response = Encode(ToolPageReply("2.0", id, page), token);
             if (!response.IsFailure || count < 2)
@@ -66,6 +66,7 @@ public Class ToolPageWriter {
             var codec = new ToolPageReplyJsonCodec(reader, output);
             var body = try codec.Encode(reply, false, token);
             var headers = Dictionary<string,string>.Empty();
+
             return Result<HttpResponse,string>.Success(HttpResponse(200, "application/json", body, headers));
         } finally {
             Json.ReleaseValueOutput(output);

@@ -26,12 +26,13 @@ public Class McpApplication : IHttpApplication {
     /// <param name="port">Actual port selected by PipeServe, including for ephemeral listeners.</param>
     public void SetListenerPort(int port) {
         listenerPort = port;
-        authority = "127.0.0.1:" + string.FromInt(port);
+        authority = "127.0.0.1:${port}";
     }
 
     private static Result<HttpResponse,string> Unauthorized() {
         var headers = Dictionary<string,string>.Empty();
         headers.Add("WWW-Authenticate", "Bearer");
+
         var body = ByteBuffer.FromUtf8("{\"error\":\"authorization required\"}\n");
         return Result<HttpResponse,string>.Success(HttpResponse(401, "application/json", body, headers));
     }
@@ -39,6 +40,7 @@ public Class McpApplication : IHttpApplication {
     private static Result<HttpResponse,string> Reject(int status, string message) {
         var headers = Dictionary<string,string>.Empty();
         var body = ByteBuffer.FromUtf8(message);
+
         return Result<HttpResponse,string>.Success(HttpResponse(status, "text/plain; charset=utf-8", body, headers));
     }
 
@@ -55,7 +57,7 @@ public Class McpApplication : IHttpApplication {
         if (listenerPort == 0 || !request.headers.ContainsKey("host") || request.headers.At("host") != authority)
             return Reject(403, "invalid Host\n");
 
-        if (request.headers.ContainsKey("origin") && request.headers.At("origin") != "https://" + authority)
+        if (request.headers.ContainsKey("origin") && request.headers.At("origin") != "https://${authority}")
             return Reject(403, "invalid Origin\n");
 
         if (request.path != "/mcp" && !string.StartsWith(request.path, "/mcp?"))
@@ -74,6 +76,7 @@ public Class McpApplication : IHttpApplication {
             var discovery = new ToolDiscovery(reader, core, runtimePort);
             var calls = new ToolCalls(reader, runtimePort);
             var handled = try await lifecycle.HandleAsync(request, discovery, calls, cancellation);
+
             if (handled.HasValue)
                 return Result<HttpResponse,string>.Success(handled.Value);
         } finally {

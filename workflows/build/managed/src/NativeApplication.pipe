@@ -13,25 +13,28 @@ public Class NativeApplication {
         string sourceRoot,
         string origin,
         CancellationToken token) {
-        string project = inputs.Directory + "/managed";
+        string project = "${inputs.Directory}/managed";
         Array<string> options = [
             "build", "--project-root", project, "--source-root", sourceRoot,
             "--project-entry", "McpHost.pipe", "--entry", "Dockpipe.Mcp.Host.McpHost.Run",
             "--process-entry", "--stage", "application.json",
-            "--resource-budget", inputs.Repository + "/native-host/compiler-budget.json",
+            "--package-effects", "${inputs.Repository}/native-host/package-effects.json",
+            "--package-effects-sha256", "eac9d3b738c08d19588f32a3e5ec8b555b874a1a7dbff4ec1b34d164f9a7e087",
+            "--target-capabilities", "host,native,network,filesystem,synchronization",
+            "--resource-budget", "${inputs.Repository}/native-host/compiler-budget.json",
             "--sdk-prefix", inputs.Sdk,
-            "--sdk-manifest", inputs.Sdk + "/share/pipelang-model/sdk-manifest.json",
+            "--sdk-manifest", "${inputs.Sdk}/share/pipelang-model/sdk-manifest.json",
             "--sdk-manifest-sha256", inputs.SdkDigest,
             "--link-sdk", inputs.LinkSdk, "--link-sdk-sha256", inputs.LinkDigest,
             "--llc", inputs.Llc, "--linker", inputs.Linker,
             "--native-dependencies", inputs.Provider,
             "--native-dependencies-sha256", inputs.ProviderDigest,
             "--target", inputs.Target, "--profile", "release",
-            "--output", inputs.Directory + "/native-bin"
+            "--output", "${inputs.Directory}/native-bin"
         ];
 
         var arguments = try WithOrigin(options, origin);
-        string output = try Build.RunTool(inputs.Sdk + "/bin/pipelang", arguments, project, 600000, token);
+        string output = try Build.RunTool("${inputs.Sdk}/bin/pipelang", arguments, project, 600000, token);
 
         return Result<void,string>.Success();
     }

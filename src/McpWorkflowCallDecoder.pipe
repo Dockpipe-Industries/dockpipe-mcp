@@ -15,6 +15,7 @@ public model Class McpWorkflowCallDecoder {
         JsonNode? member = try reader.FindMember(object, key);
         if (!member.HasValue)
             return Result<string,string>.Failure("mcp.workflow_call.not_applicable");
+
         return ReadString(member.Value);
     }
 
@@ -22,23 +23,28 @@ public model Class McpWorkflowCallDecoder {
         JsonKind kind = try reader.Kind(node);
         if (kind != JsonKind.String)
             return Result<string,string>.Failure("mcp.workflow_call.not_applicable");
+
         int length = try reader.ScalarLength(node);
         ByteBuffer bytes = try reader.ScalarSlice(node, 0, length);
+
         return Result<string,string>.Success(bytes.DecodeUtf8());
     }
 
     private pure bool ResourceMatches(string id) {
         string first = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-        string rest = first + "_-";
+        string rest = "${first}_-";
         int length = string.Utf8Length(id);
+
         if (length == 0 || length > 64 || string.ByteAtOr(id, 0, -1) > 127
             || string.Utf8IndexOf(first, string.Utf8Slice(id, 0, 1), 0) < 0)
             return false;
+
         for (int index = 1; index < length; index = index + 1) {
             if (string.ByteAtOr(id, index, -1) > 127
                 || string.Utf8IndexOf(rest, string.Utf8Slice(id, index, 1), 0) < 0)
                 return false;
         }
+
         return true;
     }
 
@@ -46,43 +52,54 @@ public model Class McpWorkflowCallDecoder {
         int length = string.Utf8Length(name);
         if (length <= 9 || length > 96 || !string.StartsWith(name, "dockpipe."))
             return false;
+
         string alphabet = "abcdefghijklmnopqrstuvwxyz0123456789._-";
         for (int index = 9; index < length; index = index + 1) {
             if (string.ByteAtOr(name, index, -1) > 127
                 || string.Utf8IndexOf(alphabet, string.Utf8Slice(name, index, 1), 0) < 0)
                 return false;
         }
+
         return true;
     }
 
     private Result<McpWorkflowCall,string> DecodeCall(JsonNode message) {
         if (try reader.Kind(message) != JsonKind.Object || try reader.Count(message) != 4)
             return Result<McpWorkflowCall,string>.Failure("mcp.workflow_call.not_applicable");
+
         string protocol = try ReadText(message, "jsonrpc");
         string method = try ReadText(message, "method");
+
         if (protocol != "2.0" || method != "tools/call")
             return Result<McpWorkflowCall,string>.Failure("mcp.workflow_call.not_applicable");
 
         JsonNode? parameters = try reader.FindMember(message, "params");
         JsonNode? id = try reader.FindMember(message, "id");
+
         if (!id.HasValue || !parameters.HasValue)
             return Result<McpWorkflowCall,string>.Failure("mcp.workflow_call.not_applicable");
+
         JsonNode params = parameters.Value;
         if (try reader.Kind(params) != JsonKind.Object)
             return Result<McpWorkflowCall,string>.Failure("mcp.workflow_call.not_applicable");
+
         string name = try ReadText(params, "name");
         JsonNode? arguments = try reader.FindMember(params, "arguments");
         JsonNode? metadata = try reader.FindMember(params, "_meta");
+
         int knownCount = 1;
         if (metadata.HasValue) {
             if (try reader.Kind(metadata.Value) != JsonKind.Object)
                 return Result<McpWorkflowCall,string>.Failure("mcp.workflow_call.not_applicable");
+
             knownCount = knownCount + 1;
         }
+
         if (arguments.HasValue)
             knownCount = knownCount + 1;
         if (try reader.Count(params) != knownCount)
             return Result<McpWorkflowCall,string>.Failure("mcp.workflow_call.not_applicable");
+
         McpWorkflowCall call = try DecodeOptionalArguments(name, arguments);
 
         JsonKind idKind = try reader.Kind(id.Value);
@@ -92,21 +109,26 @@ public model Class McpWorkflowCallDecoder {
         } else {
             call.textId = try ReadText(message, "id");
         }
+
         return Result<McpWorkflowCall,string>.Success(call);
     }
 
-    private Result<McpWorkflowCall,string> DecodeOptionalArguments(string name, JsonNode? arguments) {
+    private Result<McpWorkflowCall,string> DecodeOptionalArguments(string name,
+        JsonNode? arguments) {
         if (arguments.HasValue) {
             if (try reader.Kind(arguments.Value) != JsonKind.Object)
                 return Result<McpWorkflowCall,string>.Failure("mcp.workflow_call.not_applicable");
+
             return DecodeArguments(name, arguments.Value);
         }
+
         if (name == "dockpipe.run.list")
             return Result<McpWorkflowCall,string>.Success(new McpWorkflowCall { operation = Operation.ListRuns });
         if (name == "dockpipe.cli.commands")
             return Result<McpWorkflowCall,string>.Success(new McpWorkflowCall { operation = Operation.ListCommands });
         if (!CapabilityNameMatches(name))
             return Result<McpWorkflowCall,string>.Failure("mcp.workflow_call.not_applicable");
+
         return Result<McpWorkflowCall,string>.Success(new McpWorkflowCall {
             operation = Operation.InvokeCapability, capability = name, registryCapability = true, implicitArguments = true
         });
@@ -128,14 +150,17 @@ public model Class McpWorkflowCallDecoder {
             return DecodeCommand(args);
         if (name == "dockpipe.workflow.document.edit")
             return Result<McpWorkflowCall,string>.Success(new McpWorkflowCall { operation = Operation.EditDocument });
+
         if ((name == "dockpipe.workflow.run" || name == "dockpipe.cli.run" || name == "dockpipe.environment.apply") && count == 4) {
             string revision = try ReadText(args, "revision_id");
             string target = try ReadText(args, "target");
             string approval = try ReadText(args, "approval_id");
             string key = try ReadText(args, "idempotency_key");
             Operation startOperation = Operation.StartRun;
+
             if (name == "dockpipe.environment.apply")
                 startOperation = Operation.StartEnvironmentApply;
+
             return Result<McpWorkflowCall,string>.Success(new McpWorkflowCall {
                 operation = startOperation,
                 requiresCommandTools = name == "dockpipe.cli.run",
@@ -152,10 +177,12 @@ public model Class McpWorkflowCallDecoder {
             review = Operation.PlanWorkflow;
         else if (name == "dockpipe.approval.status")
             review = Operation.ReadApproval;
+
         if (review != Operation.Unknown && count == 1) {
             string revision = try ReadText(args, "revision_id");
             if (!ResourceMatches(revision))
                 return Result<McpWorkflowCall,string>.Failure("mcp.workflow_call.not_applicable");
+
             return Result<McpWorkflowCall,string>.Success(new McpWorkflowCall {
                 operation = review, resource = revision
             });
@@ -168,9 +195,11 @@ public model Class McpWorkflowCallDecoder {
             operation = Operation.CancelRun;
         else if (name == "dockpipe.run.events" && (count == 1 || count == 2))
             operation = Operation.ReadRunEvents;
+
         if (operation == Operation.Unknown) {
             if (!CapabilityNameMatches(name))
                 return Result<McpWorkflowCall,string>.Failure("mcp.workflow_call.not_applicable");
+
             return Result<McpWorkflowCall,string>.Success(new McpWorkflowCall {
                 operation = Operation.InvokeCapability, capability = name, registryCapability = true
             });
@@ -179,15 +208,18 @@ public model Class McpWorkflowCallDecoder {
         string runId = try ReadText(args, "run_id");
         if (!ResourceMatches(runId))
             return Result<McpWorkflowCall,string>.Failure("mcp.workflow_call.not_applicable");
+
         int after = 0;
         if (operation == Operation.ReadRunEvents && count == 2) {
             JsonNode? cursor = try reader.FindMember(args, "after");
             if (!cursor.HasValue || try reader.Kind(cursor.Value) != JsonKind.Number)
                 return Result<McpWorkflowCall,string>.Failure("mcp.workflow_call.not_applicable");
+
             after = try reader.Int64Value(cursor.Value);
             if (after < 0)
                 return Result<McpWorkflowCall,string>.Failure("mcp.workflow_call.not_applicable");
         }
+
         return Result<McpWorkflowCall,string>.Success(new McpWorkflowCall {
             operation = operation, resource = runId, after = after
         });
@@ -200,13 +232,16 @@ public model Class McpWorkflowCallDecoder {
 
         List<string> values = List<string>.Empty();
         int count = try reader.Count(vector.Value);
+
         if (count > 64)
             return Result<McpWorkflowCall,string>.Failure("mcp.workflow_call.not_applicable");
+
         for (int index = 0; index < count; index = index + 1) {
             JsonNode item = try reader.At(vector.Value, index);
             string value = try ReadString(item);
             values.Add(value);
         }
+
         return Result<McpWorkflowCall,string>.Success(new McpWorkflowCall {
             operation = Operation.PrepareCommand, arguments = values, requiresCommandTools = true
         });
@@ -215,16 +250,20 @@ public model Class McpWorkflowCallDecoder {
     private Result<McpWorkflowCall,string> DecodeMonitor(string name, JsonNode args, int count) {
         if (count != 1 && (name != "dockpipe.run.monitor" || count != 2))
             return Result<McpWorkflowCall,string>.Failure("mcp.workflow_call.not_applicable");
+
         string runId = try ReadText(args, "run_id");
         if (!ResourceMatches(runId))
             return Result<McpWorkflowCall,string>.Failure("mcp.workflow_call.not_applicable");
+
         bool summary = false;
         if (count == 2) {
             JsonNode? member = try reader.FindMember(args, "summary");
             if (!member.HasValue || try reader.Kind(member.Value) != JsonKind.Boolean)
                 return Result<McpWorkflowCall,string>.Failure("mcp.workflow_call.not_applicable");
+
             summary = try reader.BoolValue(member.Value);
         }
+
         return Result<McpWorkflowCall,string>.Success(new McpWorkflowCall {
             operation = Operation.InvokeCapability, resource = runId, capability = name, summary = summary
         });
@@ -234,48 +273,59 @@ public model Class McpWorkflowCallDecoder {
         string runId = try ReadText(args, "id");
         if (!ResourceMatches(runId))
             return Result<McpWorkflowCall,string>.Failure("mcp.workflow_call.not_applicable");
+
         McpWorkflowCall call = new McpWorkflowCall {
             operation = Operation.InvokeCapability, resource = runId, capability = name
         };
+
         if (name == "dockpipe.run.artifacts.list") {
             if (count != 1)
                 return Result<McpWorkflowCall,string>.Failure("mcp.workflow_call.not_applicable");
+
             return Result<McpWorkflowCall,string>.Success(call);
         }
 
         call.artifactPath = try ReadText(args, "path");
         JsonNode? offset = try reader.FindMember(args, "offset");
         JsonNode? limit = try reader.FindMember(args, "limit");
+
         int knownFields = 2;
         if (offset.HasValue) {
             knownFields = knownFields + 1;
             call.offset = try reader.Int64Value(offset.Value);
         }
+
         if (limit.HasValue) {
             knownFields = knownFields + 1;
             call.limit = try reader.Int64Value(limit.Value);
         }
+
         if (count != knownFields)
             return Result<McpWorkflowCall,string>.Failure("mcp.workflow_call.not_applicable");
+
         return Result<McpWorkflowCall,string>.Success(call);
     }
 
     private Result<McpWorkflowCall,string> DecodeValidation(JsonNode args, int count) {
         string yaml = try ReadText(args, "yaml");
         List<string> artifacts = List<string>.Empty();
+
         if (count == 2) {
             JsonNode? items = try reader.FindMember(args, "artifacts");
             if (!items.HasValue || try reader.Kind(items.Value) != JsonKind.Array)
                 return Result<McpWorkflowCall,string>.Failure("mcp.workflow_call.not_applicable");
+
             int artifactCount = try reader.Count(items.Value);
             if (artifactCount > 32)
                 return Result<McpWorkflowCall,string>.Failure("mcp.workflow_call.not_applicable");
+
             for (int index = 0; index < artifactCount; index = index + 1) {
                 JsonNode item = try reader.At(items.Value, index);
                 string filename = try ReadString(item);
                 artifacts.Add(filename);
             }
         }
+
         return Result<McpWorkflowCall,string>.Success(new McpWorkflowCall {
             operation = Operation.ValidateWorkflow,
             payload = new WorkflowMutation { yaml = yaml, artifacts = artifacts }
@@ -307,13 +357,16 @@ public model Class McpWorkflowCallDecoder {
             inputBytes = 16384, nodes = 1024, depth = 32, decodedBytes = 16384,
             nameBytes = 4096, retainedBytes = 524288
         };
+
         int document = try reader.BeginDocument(limits);
         try {
             Result<void,string> appended = reader.AppendDocument(document, body);
             if (!appended.IsSuccess)
                 return Result<McpWorkflowCall,string>.Failure(appended.Error);
+
             JsonNode node = try reader.CompleteDocument(document, token);
             McpWorkflowCall call = try DecodeCall(node);
+
             if (!includeArguments)
                 return Result<McpWorkflowCall,string>.Success(call);
 
@@ -325,6 +378,7 @@ public model Class McpWorkflowCallDecoder {
                     call.originalArguments = try arguments.Read(body);
                 }
             }
+
             return Result<McpWorkflowCall,string>.Success(call);
         } finally {
             Result<void,string> closed = reader.CloseDocument(document);

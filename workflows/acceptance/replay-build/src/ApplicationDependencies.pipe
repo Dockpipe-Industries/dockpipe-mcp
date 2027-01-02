@@ -9,4 +9,5 @@ public json(identity) Record ApplicationDependencies {
     public string target;
     public List<string> nonblocking_operations;
     public List<ApplicationArchive> archives;
+    public List<OperationCapability> operation_capabilities;
 }

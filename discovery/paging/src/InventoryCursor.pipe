@@ -11,10 +11,12 @@ public Class InventoryCursor {
     public static string Hex(ByteBuffer digest) {
         string digits = "0123456789abcdef";
         string text = "";
+
         for (int index = 0; index < digest.Length; index = index + 1) {
             int value = int.FromUInt32(digest.At(index));
-            text = text + string.Utf8Slice(digits, value / 16, 1);
-            text = text + string.Utf8Slice(digits, value % 16, 1);
+            string high = string.Utf8Slice(digits, value / 16, 1);
+            string low = string.Utf8Slice(digits, value % 16, 1);
+            text = "${text}${high}${low}";
         }
 
         return text;
@@ -26,16 +28,15 @@ public Class InventoryCursor {
     /// <param name="environment">Whether environment apply is visible.</param>
     /// <returns>The complete prefix including the offset delimiter.</returns>
     public static string Prefix(ByteBuffer digest, bool commands, bool environment) {
-        string flags = "0";
+        string commandFlag = "0";
         if (commands)
-            flags = "1";
+            commandFlag = "1";
 
+        string environmentFlag = "0";
         if (environment)
-            flags = flags + "1";
-        else
-            flags = flags + "0";
+            environmentFlag = "1";
 
-        return Version + Hex(digest) + flags + ":";
+        return "${Version}${Hex(digest)}${commandFlag}${environmentFlag}:";
     }
 
     /// <summary>Validates prefix and unsigned decimal offset without wrapping large inputs.</summary>
@@ -51,6 +52,7 @@ public Class InventoryCursor {
 
         int offset = 0;
         int significant = 0;
+
         for (int index = string.Utf8Length(prefix); index < string.Utf8Length(cursor); index = index + 1) {
             int digit = string.ByteAtOr(cursor, index, -1) - 48;
             if (digit < 0 || digit > 9)

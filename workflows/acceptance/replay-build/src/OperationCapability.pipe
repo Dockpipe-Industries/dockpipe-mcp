@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Build;
+
+import PipeLang.Json;
+
+/// <summary>Services required by a single verified native export.</summary>
+public json(identity) Record OperationCapability {
+    public string operation;
+    public List<string> services json("requires");
+}

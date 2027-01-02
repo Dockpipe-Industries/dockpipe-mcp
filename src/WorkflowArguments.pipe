@@ -21,7 +21,7 @@ public model Class WorkflowArguments {
         if (arguments.IsCancelled)
             return Result<HostOptions,string>.Cancelled(arguments.Error);
         if (!arguments.IsSuccess)
-            return Result<HostOptions,string>.Failure("Invalid DOCKPIPE_ARGS_JSON: " + arguments.Error);
+            return Result<HostOptions,string>.Failure("Invalid DOCKPIPE_ARGS_JSON: ${arguments.Error}");
 
         HostOptionsDecoder decoder = new HostOptionsDecoder();
         return decoder.Decode(arguments.Value);

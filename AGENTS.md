@@ -40,6 +40,12 @@ Keep the happy path easy to follow and handle expected failures at the owning
 boundary. Preserve distinct success, cancellation and failure outcomes.
 Review the final diff for compressed expressions and lost spacing.
 
+Use checked PipeLang interpolation for paths, URLs, diagnostics and other
+text with dynamic values, for example `"${work}/provider-inputs"`. Review
+the surrounding function for other split strings when changing it. Keep
+command arguments separate. Use typed codecs for structured data since
+interpolation does not escape JSON, HTML or shell syntax.
+
 When a declaration wraps, keep the first parameter on the declaration line.
 Put each remaining parameter on its own line, indented one level. Follow the
 language syntax and any required formatter.

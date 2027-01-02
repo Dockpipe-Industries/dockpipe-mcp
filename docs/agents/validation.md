@@ -58,11 +58,10 @@ then exercises the listener. Packaging requires the tested hashes.
 
 Run `workflows/ci/providers/config.yml` before compiling the replay.
 This step qualifies the upstream providers in PipeLang's own build environment.
-Check out the separate `PIPELANG_TLS` revision at `.ci-pipelang-tls`.
+Use the same verified `PIPELANG` checkout at `.ci-pipelang` for the provider and the compiler.
 [PipeLang #337](https://github.com/Dockpipe-Industries/pipelang/pull/337)
 supplies the provider handoff, header inventory, refusal checks and execution
-audits. Keep `.ci-pipelang` on the published `PIPELANG` revision for link and
-crypto inputs. Reunify those pins after a release includes the handoff.
+audits. The same revision supplies link and crypto inputs.
 MCP's build, test and package workflows consume prepared inputs.
 
 Build the compiled replay through `workflows/acceptance/replay-build/config.yml`.
@@ -293,6 +292,17 @@ copy the generated `pipelang.host.json` to `native-host/hosts/linux-x64.json`
 or `native-host/hosts/linux-arm64.json` as appropriate. The SDK records the
 host, publisher SDK, project and lock digests. Review and commit these files
 together. Leave local registry trust and rollback state outside the checkout.
+
+The application build checks the SHA-256 of native-host/package-effects.json
+and verifies the dependencies reached by the MCP entry point. For a reviewed
+SDK or dependency update, use the same compiler inputs in an isolated build
+with --print-package-effects in place of the two package effects arguments.
+Capture the compiler JSON before staging any release. Compare both TLS
+providers on both architectures, inspect methods and required services,
+and check every descriptor against the lock or installed SDK. Review the
+JSON and its NativeApplication.pipe pin together. Rebuild with enforcement
+before running acceptance tests. This application does not exercise every
+public method of the dependencies.
 
 The build copies the manifest, lock and host binding into `$DOCKPIPE_MCP_BUILD_DIR/managed`,
 then runs `pipelang build` with a fresh project-relative source root.

@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Build;
+
+import PipeLang.Json;
+
+/// <summary>Read service requirements from the verified target SDK, including stateless operations.</summary>
+public json(identity) Record SdkOperations {
+    public string abi;
+    public string target;
+    public List<ApplicationArchive> archives;
+    public List<string>? cleanup_operations;
+    public List<OperationCapability> operation_capabilities;
+}
