@@ -32,6 +32,7 @@ public Class NativeApplication {
 
         var arguments = try WithOrigin(options, origin);
         string output = try Build.RunTool(inputs.Sdk + "/bin/pipelang", arguments, project, 600000, token);
+
         return Result<void,string>.Success();
     }
 
@@ -45,6 +46,7 @@ public Class NativeApplication {
 
         int count = options.Length;
         int extra = 1;
+
         if (origin != "offline")
             extra = 2;
 

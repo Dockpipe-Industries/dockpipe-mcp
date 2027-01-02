@@ -21,12 +21,14 @@ public Class McpHost {
         var decoded = await HostSettings.Read(args, cancellation);
         if (decoded.IsCancelled)
             return Result<int,string>.Success(0);
+
         if (!decoded.IsSuccess) {
             if (decoded.Error != "mcp.host.usage")
                 return Result<int,string>.Failure(decoded.Error);
 
             var usage = NativePacket(0, ByteBuffer.FromUtf8(decoded.Error + "\n"));
             var diagnostic = await Native.CallAsync("write_stderr", usage, 0, cancellation);
+
             if (!diagnostic.IsSuccess)
                 return Result<int,string>.Failure("could not write usage");
 
@@ -37,6 +39,7 @@ public Class McpHost {
         if (options.showVersion) {
             var version = NativePacket(0, ByteBuffer.FromUtf8("dockpipe-mcp 0.1.0\n"));
             var written = await Native.CallAsync("write_stdout", version, 0, cancellation);
+
             if (!written.IsSuccess)
                 return Result<int,string>.Failure("could not write version");
 
@@ -62,11 +65,13 @@ public Class McpHost {
 
         var listener = try await TlsHost.OpenAsync(
             Loopback, options.listenerPort, credentials, TlsKeyExchange.Compatible, application, [options.fingerprint], cancellation);
+
         try {
             application.SetListenerPort(listener.Port());
             string url = "https://127.0.0.1:" + string.FromInt(listener.Port()) + "\n";
             var packet = NativePacket(0, ByteBuffer.FromUtf8(url));
             var ready = await Native.CallAsync("write_stdout", packet, 0, cancellation);
+
             if (ready.IsCancelled)
                 return Result<void,string>.Success();
             if (!ready.IsSuccess)
